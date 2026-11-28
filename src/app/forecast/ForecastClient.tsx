@@ -21,6 +21,12 @@ import { ProofValue } from "@/components/ui/proof/ProofValue";
 import { forecastDerived } from "@/lib/book/derived/forecast";
 import { derivedTarget } from "@/lib/book/derived/types";
 import { unswept } from "@/lib/book/proof/clearance";
+import type { ScenariosFileBody } from "@/app/api/scenarios/file/route";
+import type { BuyHome, ForecastPlanFile, Scenario, ScenarioModel } from "@/lib/scenarios/types";
+import { DEFAULT_BUY } from "@/lib/scenarios/types";
+import { BasePlan } from "./BasePlan";
+
+type PlanEdit = { base: Scenario; model: ScenarioModel };
 
 const keyLabel = (key: string) => monthLabel(Number(key.slice(0, 4)), Number(key.slice(5, 7)));
 
@@ -35,6 +41,11 @@ export function ForecastClient({ requiresApiSecret }: { requiresApiSecret: boole
   const [data, setData] = useState(() => cachedResponse<ForecastData>("/api/forecast"));
   const [error, setError] = useState<string | null>(null);
   const [a, setA] = useState<OutlookAssumptions | null>(() => cachedResponse<ForecastData>("/api/forecast")?.profile.settings.outlook ?? null);
+  const [plan, setPlan] = useState<PlanEdit | null>(() => {
+    const c = cachedResponse<ForecastData>("/api/forecast")?.plan;
+    return c ? { base: c.base, model: c.model } : null;
+  });
+  const [buy, setBuy] = useState<Omit<BuyHome, "at">>(DEFAULT_BUY);
 
   useEffect(() => {
     if (!api.ready) return;
@@ -43,45 +54,77 @@ export function ForecastClient({ requiresApiSecret }: { requiresApiSecret: boole
       .then((r) => {
         setData(r);
         setA(r.profile.settings.outlook);
+        setPlan({ base: r.plan.base, model: r.plan.model });
       })
       .catch((e: Error) => setError(e.message));
+    // A purchase's starting figures, from the Home budget page's inputs.
+    api
+      .call<ScenariosFileBody>("/api/scenarios/file")
+      .then((r) => setBuy(r.buy))
+      .catch(() => {});
   }, [api]);
 
+  // One save for the drivers and the base case: every page that looks ahead reads both.
   const save = useCallback(async () => {
-    if (!a || !data) return;
-    const saved = await api.call<FinancialProfileSettings>("/api/profile/settings", { method: "PUT", json: { outlook: a } });
-    setData({ ...data, profile: { ...data.profile, settings: saved } });
+    if (!a || !data || !plan) return;
+    const [saved, savedPlan] = await Promise.all([
+      api.call<FinancialProfileSettings>("/api/profile/settings", { method: "PUT", json: { outlook: a } }),
+      api.call<ForecastPlanFile>("/api/forecast/plan", { method: "PUT", json: { version: 1, base: plan.base, model: plan.model } }),
+    ]);
+    setData({ ...data, profile: { ...data.profile, settings: saved }, plan: { ...data.plan, base: savedPlan.base, model: savedPlan.model } });
     setA(saved.outlook);
-  }, [a, api, data]);
+    setPlan({ base: savedPlan.base, model: savedPlan.model });
+  }, [a, api, data, plan]);
 
   return (
     <PageBody>
       <ApiSecretField api={api} />
       {error && <ErrorNote>{error}</ErrorNote>}
-      {!api.ready ? null : !data || !a ? (
+      {!api.ready ? null : !data || !a || !plan ? (
         !error && <Loading label="Proving the starting point and running the forecast…" />
       ) : !data.profile.seeds ? (
         <BlockedNote what="the forecast's starting point" blockers={data.profile.seedBlockers} limit={12} withheld />
       ) : (
-        <Body data={data} s={data.profile.seeds} a={a} setA={setA} onSave={save} api={api} />
+        <Body data={data} s={data.profile.seeds} a={a} setA={setA} plan={plan} setPlan={setPlan} buy={buy} onSave={save} api={api} />
       )}
     </PageBody>
   );
 }
 
-function Body({ data, s, a, setA, onSave, api }: { data: ForecastData; s: OutlookSeeds; a: OutlookAssumptions; setA: (a: OutlookAssumptions) => void; onSave: () => Promise<void>; api: Api }) {
+function Body({
+  data,
+  s,
+  a,
+  setA,
+  plan,
+  setPlan,
+  buy,
+  onSave,
+  api,
+}: {
+  data: ForecastData;
+  s: OutlookSeeds;
+  a: OutlookAssumptions;
+  setA: (a: OutlookAssumptions) => void;
+  plan: PlanEdit;
+  setPlan: (p: PlanEdit) => void;
+  buy: Omit<BuyHome, "at">;
+  onSave: () => Promise<void>;
+  api: Api;
+}) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const saved = data.profile.settings.outlook;
-  const dirty = JSON.stringify(a) !== JSON.stringify(saved);
+  const planDirty = JSON.stringify(plan) !== JSON.stringify({ base: data.plan.base, model: data.plan.model });
+  const dirty = JSON.stringify(a) !== JSON.stringify(saved) || planDirty;
   const set = <K extends keyof OutlookAssumptions>(k: K, v: OutlookAssumptions[K]) => {
     setA({ ...a, [k]: v });
     setMsg(null);
   };
-  const f = useMemo(() => buildForecast({ seeds: s, bonusFacts: data.bonusFacts }, a), [s, data.bonusFacts, a]);
+  const f = useMemo(() => buildForecast({ seeds: s, bonusFacts: data.bonusFacts, plan: { ...plan, facts: data.plan.facts } }, a), [s, data.bonusFacts, data.plan.facts, plan, a]);
   // The forecast's derived figures (book/derived/forecast.ts) on the saved drivers; unsaved edits make figures no sweep has seen.
   const derived = useMemo(() => forecastDerived(f, s), [f, s]);
-  const dp: Dp = (figure, key) => (dirty ? unswept("the drivers have unsaved edits: save them to have these proven") : derivedTarget("forecast", derived, figure, key));
+  const dp: Dp = (figure, key) => (dirty ? unswept("the drivers or the base case have unsaved edits: save them to have these proven") : derivedTarget("forecast", derived, figure, key));
 
   const doSave = async () => {
     setBusy(true);
@@ -118,7 +161,16 @@ function Body({ data, s, a, setA, onSave, api }: { data: ForecastData; s: Outloo
           >
             Defaults
           </button>
-          <button type="button" className={`${btn.ghost} !px-2 !py-0.5 text-[11px]`} disabled={!dirty || busy} onClick={() => setA(saved)} title="Back to the saved drivers">
+          <button
+            type="button"
+            className={`${btn.ghost} !px-2 !py-0.5 text-[11px]`}
+            disabled={!dirty || busy}
+            onClick={() => {
+              setA(saved);
+              setPlan({ base: data.plan.base, model: data.plan.model });
+            }}
+            title="Back to the saved drivers and base case"
+          >
             Discard
           </button>
           <button type="button" className={`${btn.primary} !px-2.5 !py-0.5 text-[11px]`} disabled={!dirty || busy} onClick={() => void doSave()}>
@@ -127,7 +179,7 @@ function Body({ data, s, a, setA, onSave, api }: { data: ForecastData; s: Outloo
         </span>
       </div>
       {(dirty || msg) && (
-        <div className={`mt-0.5 text-[11px] ${msg ? (msg.ok ? "text-pos" : "text-neg") : "text-warn"}`}>{msg ? msg.text : "Unsaved: other pages still use the saved drivers"}</div>
+        <div className={`mt-0.5 text-[11px] ${msg ? (msg.ok ? "text-pos" : "text-neg") : "text-warn"}`}>{msg ? msg.text : "Unsaved: other pages still use the saved drivers and base case"}</div>
       )}
     </div>
   );
@@ -137,6 +189,7 @@ function Body({ data, s, a, setA, onSave, api }: { data: ForecastData; s: Outloo
       <ForecastInputs s={s} a={a} set={set} f={f} header={header} dp={dp} />
       <div className="flex min-w-0 flex-col gap-3">
         {data.lettersError && <Callout tone="warn" title="Bonus letters couldn't be read">{data.lettersError} The forecast uses stubs and estimates only until it&apos;s fixed.</Callout>}
+        <BasePlan plan={plan} onChange={(p) => { setPlan(p); setMsg(null); }} drivers={f.drivers ?? f} seeds={s} people={f.pay.people} facts={data.plan.facts} buy={buy} />
         <Feeds f={f} s={s} dirty={dirty} dp={dp} />
         <ForecastLedger f={f} r={data.profile} provable={!dirty} />
         <BonusPayments f={f} currentYear={s.currentYear} dp={dp} />

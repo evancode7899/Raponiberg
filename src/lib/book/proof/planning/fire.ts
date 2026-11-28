@@ -2,7 +2,7 @@ import { analyzeFire, drawFor, extended, FAT_SHARE, type FireAnalysis, fireNumbe
 import { type AccessFigure, accessFigures, longTermCells, longTermTable, type LongTermTable, planValue, STRESS_PATHS, type StressFigure, stressFigures } from "../../../fire/longTerm.ts";
 import { milestones as netWorthMilestones } from "../../../forecast/forecast.ts";
 import type { ForecastData } from "../../../forecast/load.ts";
-import { type Outlook, type OutlookPlan, projectOutlook, retirementTax, type WalkAwayRow, walkAwayTable } from "../../../profile/outlook.ts";
+import { type Outlook, type OutlookPlan, planAdjustIn, projectOutlook, retirementTax, type WalkAwayRow, walkAwayTable } from "../../../profile/outlook.ts";
 import type { Book } from "../../load.ts";
 import { ledgerNetWorthAt } from "../../rederive/netWorth.ts";
 import { rederiveAccess, rederivePlanCell, rederiveStress } from "../../rederive/planning.ts";
@@ -490,7 +490,7 @@ function planCellProof(c: FireCtx, row: string, col: string): Built {
     describes: `FIRE › Plan, long-term table: ${cell.label}`,
     figure: value,
     selfCheck: null,
-    rederived: rederivePlanCell(t, full, row, col, value, { birthYear: c.fa.plan.birthYear ?? null, nwAt: (iso) => ledgerNetWorthAt(c.book, iso) + (c.data.profile.years.find((y) => `${y.year}-12-31` === iso)?.netWorth?.inTransit ?? 0) }),
+    rederived: rederivePlanCell(t, full, row, col, value, { birthYear: c.fa.plan.birthYear ?? null, nwAt: (iso) => ledgerNetWorthAt(c.book, iso) + (c.data.profile.years.find((y) => `${y.year}-12-31` === iso)?.netWorth?.inTransit ?? 0), planAdjust: (year, field) => planAdjustIn(c.fa.plan, year, field) }),
     blocks: [{ kind: "chain", title: forecast ? `The plan in ${year}` : "Proven", lines }, driversBlock(c), fireSettingsBlock(c)],
     checks,
     withheld,

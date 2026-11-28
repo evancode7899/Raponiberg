@@ -9,7 +9,7 @@ import type { ScenarioRun } from "@/lib/scenarios/engine";
 import type { GoalReach } from "@/lib/scenarios/goals";
 import { memo, useMemo, useState, type ReactNode } from "react";
 import { CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from "recharts";
-import { delta, money, monthLabel, monthsShift, pct, pctDelta } from "./ui";
+import { delta, money, monthLabel, monthsShift, pct, pctDelta } from "./planUi";
 
 /** One column of the comparison: today's plan first, then each compared scenario. */
 export type Col = { id: string; name: string; run: ScenarioRun; m: Metrics; today: boolean };
@@ -81,7 +81,7 @@ export const DifferenceTable = memo(function DifferenceTable({ cols, goals, star
             <th className="px-2 py-1 text-left text-[11px] font-semibold text-muted">vs today&apos;s plan</th>
             {cols.map((c, i) => (
               <th key={c.id} className={`${th} ${c.id === selected ? "bg-surface-2" : ""}`}>
-                <button type="button" className="inline-flex items-center gap-1.5 outline-none hover:text-fg focus-visible:underline" onClick={() => onSelect(c.id)} title={c.today ? "Today's plan: the forecast" : `Edit ${c.name}`}>
+                <button type="button" className="inline-flex items-center gap-1.5 outline-none hover:text-fg focus-visible:underline" onClick={() => onSelect(c.id)} title={c.today ? "The base case: the forecast" : `Edit ${c.name}`}>
                   <span aria-hidden className="inline-block h-0.5 w-3" style={{ background: c.today ? p.lineBalance : p.series[i % p.series.length] }} />
                   {c.name}
                 </button>
@@ -90,7 +90,7 @@ export const DifferenceTable = memo(function DifferenceTable({ cols, goals, star
           </tr>
         </thead>
         <tbody>
-          {section("A year from the change", "each scenario's first 12 months from its first change, against today's plan over the same months")}
+          {section("A year from the change", "each scenario's first 12 months from its first change, against the base case over the same months")}
           <tr className="border-t border-line/60">
             <td className={lab}>Months</td>
             {cols.map((c) => (

@@ -33,6 +33,9 @@ import type { ChainLine } from "./types";
 // amount made up), with three invented goals and an invented home search on top.
 
 process.env.BONUS_AWARDS_FILE = path.join(__dirname, "no-such-bonus-awards.json");
+// Never the owner's base case or scenarios (data/ is real in the main checkout): the drivers alone unless a test says otherwise.
+process.env.FORECAST_PLAN_FILE = path.join(__dirname, "no-such-forecast-plan.json");
+process.env.SCENARIOS_FILE = path.join(__dirname, "no-such-scenarios.json");
 
 const TODAY = "2026-04-20";
 const EDGE = "2026-03-31";

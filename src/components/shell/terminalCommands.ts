@@ -54,9 +54,9 @@ export const TERMINAL_COMMANDS: TerminalCommand[] = [
     mnemonic: "FCST",
     href: "/forecast",
     label: "Forecast",
-    description: "The engine FIRE, Taxes, Home budget and Goals run on: drivers in, a month-by-month path out, tied to what is proven so far. Estimates, not financial advice.",
+    description: "The base case FIRE, Taxes, Home budget and Goals run on: drivers and your plan (pay by year, children, a home, a partner stopping work) in, a month-by-month path out, tied to what is proven so far; Scenarios beside it. Estimates, not financial advice.",
     group: "Net worth & planning",
-    keywords: ["forecast", "projection", "outlook", "assumptions", "future", "plan", "salary", "raise", "bonus", "milestone", "balances", "net worth"],
+    keywords: ["forecast", "projection", "outlook", "assumptions", "future", "plan", "base case", "salary", "raise", "bonus", "milestone", "balances", "net worth", "scenario", "what if", "compare", "side by side", "child", "baby", "buy a house", "rent", "job change", "part-time", "stop working", "partner", "childcare", "daycare"],
   },
   {
     mnemonic: "FIRE",
@@ -65,14 +65,6 @@ export const TERMINAL_COMMANDS: TerminalCommand[] = [
     description: "Financial independence, retire early: your FIRE number, when you get there, and what moves the date. Built on the forecast. Estimates, not financial advice.",
     group: "Net worth & planning",
     keywords: ["financial independence", "retire early", "fi", "coast", "lean", "fat", "4% rule", "safe withdrawal", "walk away", "savings rate"],
-  },
-  {
-    mnemonic: "SCN",
-    href: "/scenarios",
-    label: "Scenarios",
-    description: "Today's plan beside what-ifs: a new job, a partner stopping work, another child, buying a home, spending. Cash flow, taxes, net worth, FI date and goals, side by side. Estimates, not financial advice.",
-    group: "Net worth & planning",
-    keywords: ["scenario", "what if", "compare", "side by side", "child", "baby", "buy a house", "rent", "job change", "part-time", "stop working", "partner", "childcare", "daycare"],
   },
   {
     mnemonic: "GOAL",
