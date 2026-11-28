@@ -10,7 +10,7 @@ import { taxYearParams } from "../tax/params";
 import { flowOf, goalPath, metricsOf } from "./compare";
 import { runScenario, type ScenarioContext } from "./engine";
 import type { GoalReach } from "./goals";
-import { DEFAULT_MODEL, emptyScenario, normalizeScenarioFile, personChange, type Scenario } from "./types";
+import { DEFAULT_MODEL, emptyScenario, legacyModelOf, normalizeForecastPlan, normalizeScenarioFile, personChange, type Scenario } from "./types";
 
 // An invented household: Pat and Sam, one child (2 on the tax profile), renting.
 const params = taxYearParams(2026);
@@ -246,7 +246,61 @@ describe("normalizeScenarioFile", () => {
     expect(f.scenarios).toHaveLength(1);
     expect(f.scenarios[0]).toEqual(s);
     expect(f.compare).toEqual(["a"]);
-    expect(f.model.careBands).toEqual([{ fromAge: 0, toAge: 4, share: 1 }]);
-    expect(normalizeScenarioFile(null).model).toEqual(DEFAULT_MODEL);
+    // The model choices moved to the plan file: a legacy file's model is read from there.
+    const legacy = { scenarios: [], compare: [], model: { careBands: [{ fromAge: 0, toAge: 4, share: 1 }] } };
+    expect(normalizeForecastPlan({}, legacyModelOf(legacy)).model.careBands).toEqual([{ fromAge: 0, toAge: 4, share: 1 }]);
+    expect(normalizeForecastPlan(null).model).toEqual(DEFAULT_MODEL);
+    expect(normalizeForecastPlan({ base: { id: "x", name: "Anything" } }).base).toMatchObject({ id: "base", name: "Base case" });
+  });
+});
+
+describe("pay by year", () => {
+  it("sets a year's base salary from January, and later years raise from it", () => {
+    const run = scen((s) => s.people.push({ ...personChange("pat"), byYear: [{ year: 2028, salary: 250_000_00, bonus: null }] }));
+    const pat = run.pay.find((p) => p.personId === "pat")!;
+    expect(pat.years.find((y) => y.year === 2028)!.salary).toBe(250_000_00);
+    expect(pat.years.find((y) => y.year === 2029)!.salary).toBe(Math.round(250_000_00 * 1.03));
+    // 2027 is the drivers' own (Pat's $180k grown one raise).
+    expect(pat.years.find((y) => y.year === 2027)!.salary).toBe(Math.round(7_500_00 * 24 * 1.03));
+    expect(sumYear(run, 2028, (m) => m.salary)).toBeGreaterThan(sumYear(today, 2028, (m) => m.salary));
+    expect(run.firstChange).toBe("2028-01");
+  });
+
+  it("pays a typed year's bonus all told, in the usual month when the year had none", () => {
+    const run = scen((s) => s.people.push({ ...personChange("sam"), byYear: [{ year: 2027, salary: null, bonus: 40_000_00 }] }));
+    const paid = run.schedule.filter((b) => b.personId === "sam" && b.counted && b.key.startsWith("2027-"));
+    expect(paid.reduce((t, b) => t + b.gross, 0)).toBe(40_000_00);
+    expect(run.pay.find((p) => p.personId === "sam")!.years.find((y) => y.year === 2027)!.bonus).toBe(40_000_00);
+    // A typed zero drops the year's bonuses.
+    const none = scen((s) => s.people.push({ ...personChange("pat"), byYear: [{ year: 2028, salary: null, bonus: 0 }] }));
+    expect(none.schedule.filter((b) => b.personId === "pat" && b.counted && b.key.startsWith("2028-"))).toEqual([]);
+  });
+});
+
+describe("the base case", () => {
+  const plan = (patch: (s: Scenario) => void) => {
+    const base = emptyScenario("base", "Base case");
+    patch(base);
+    return { base, model: DEFAULT_MODEL, facts: ctx.facts };
+  };
+
+  it("is the drivers' forecast when it changes nothing", () => {
+    const f = buildForecast({ seeds, bonusFacts: { scheduled: [], patterns: [] }, plan: plan(() => {}) }, a);
+    expect(f.basePlan).toBeNull();
+    expect(f.months).toEqual(forecast.months);
+  });
+
+  it("runs the forecast every page reads, month for month as Scenarios runs it", () => {
+    const p = plan((s) => {
+      s.children.added.push({ id: "c", label: "Baby", born: "2027-03" });
+      s.people.push({ ...personChange("sam"), stop: { from: "2028-01", endsCare: false } });
+    });
+    const f = buildForecast({ seeds, bonusFacts: { scheduled: [], patterns: [] }, plan: p }, a);
+    const run = runScenario(ctx, p.base);
+    expect(f.basePlan).toBe(p.base);
+    expect(f.drivers!.months).toEqual(forecast.months);
+    expect(f.months.find((m) => m.key === "2030-06")).toEqual(out(run, "2030-06"));
+    expect(f.plan.horizonYear).toBe(forecast.plan.horizonYear);
+    expect(f.months.find((m) => m.key === "2029-06")!.salary).toBeLessThan(forecast.months.find((m) => m.key === "2029-06")!.salary);
   });
 });

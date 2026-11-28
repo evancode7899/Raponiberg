@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
-import { ForecastClient } from "./ForecastClient";
+import { ForecastTabs } from "./ForecastTabs";
 
 export const metadata: Metadata = {
   title: "Forecast",
-  description: "The engine FIRE, Taxes, Home budget and Goals run on: drivers in, a month-by-month path out, tied to what is proven so far",
+  description: "The base case every page that looks ahead runs on: drivers and your plan (pay by year, children, a home, a partner stopping) in, a month-by-month path out; Scenarios beside it",
 };
 
 export const dynamic = "force-dynamic";
 
 export default function ForecastPage() {
   const requiresApiSecret = Boolean(process.env.API_SECRET);
-  return <ForecastClient requiresApiSecret={requiresApiSecret} />;
+  return <ForecastTabs requiresApiSecret={requiresApiSecret} />;
 }

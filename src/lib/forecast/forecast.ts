@@ -4,6 +4,10 @@ import { grow, projectOutlook, type OutlookMonth, type OutlookPlan, type Outlook
 import type { OutlookAssumptions } from "../profile/settings.ts";
 import { TAX_YEARS } from "../tax/params.ts";
 import { bonusSchedule, monthKey, type BonusFacts, type ScheduledBonus } from "./bonusSchedule.ts";
+import { SPAN_YEARS } from "./span.ts";
+import { firstChangeOf, runScenario, type ScenarioFacts } from "../scenarios/engine.ts";
+import type { Scenario, ScenarioModel } from "../scenarios/types.ts";
+import { taxYearParams } from "../tax/params.ts";
 
 /**
  * THE forecast: one month-by-month path of pay, bonuses, spending and net worth from the
@@ -16,7 +20,15 @@ import { bonusSchedule, monthKey, type BonusFacts, type ScheduledBonus } from ".
  * It always assumes you keep working: retiring early is a FIRE scenario on top of it.
  */
 
-export type ForecastInputs = { seeds: OutlookSeeds; bonusFacts: BonusFacts };
+/**
+ * The base case the forecast runs on (Forecast › Plan, data/forecast-plan.json): pay by
+ * year, children, a partner stopping work, a home, spending, laid on the drivers by the
+ * scenario engine (lib/scenarios/engine.ts). With none, or one that changes nothing, the
+ * forecast is the drivers' alone.
+ */
+export type ForecastPlan = { base: Scenario; model: ScenarioModel; facts: ScenarioFacts };
+
+export type ForecastInputs = { seeds: OutlookSeeds; bonusFacts: BonusFacts; plan?: ForecastPlan | null };
 
 export type Milestone = {
   cents: number;
@@ -40,16 +52,35 @@ export type Forecast = {
   milestones: Milestone[];
   /** YYYY-MM of the starting balances. */
   startKey: string;
+  /** The drivers' forecast before the base case (itself when the base case changes nothing): what Scenarios lays every plan on. */
+  drivers: Omit<Forecast, "drivers" | "basePlan"> | null;
+  /** The base case this forecast runs on, when it changes anything. */
+  basePlan: Scenario | null;
 };
 
-/** How far estimated bonuses and milestones are generated (the FIRE "when" questions look this far). */
-export const SPAN_YEARS = 60;
+export { SPAN_YEARS };
 
 const MILESTONES = [100_000, 250_000, 500_000, 1_000_000, 2_000_000, 3_000_000, 5_000_000, 10_000_000].map((d) => d * 100);
 
 export const nearTermEnd = (s: OutlookSeeds, a: OutlookAssumptions) => Math.max(a.nearTermThrough ?? s.currentYear + 1, s.start.year);
 
 export function buildForecast(inputs: ForecastInputs, a: OutlookAssumptions): Forecast {
+  const raw = driverForecast(inputs, a);
+  const p = inputs.plan;
+  if (!p || !planChanges(p.base, raw.startKey)) return { ...raw, drivers: null, basePlan: null };
+  const s = inputs.seeds;
+  const run = runScenario({ forecast: { ...raw, drivers: null, basePlan: null }, seeds: s, facts: p.facts, model: p.model, params: taxYearParams(s.taxYear) }, p.base);
+  // The engine looks SPAN_YEARS ahead; the forecast keeps its own horizon.
+  const plan: OutlookPlan = { ...run.plan, horizonYear: raw.plan.horizonYear };
+  const { months, years } = projectOutlook(plan);
+  return { ...raw, schedule: run.schedule, plan, months, years, milestones: milestones(plan), drivers: raw, basePlan: p.base };
+}
+
+/** Whether a plan changes anything from the drivers. */
+export const planChanges = (s: Scenario, startKey: string) => firstChangeOf(s, startKey) != null;
+
+/** The forecast on the drivers alone (no base case). */
+function driverForecast(inputs: ForecastInputs, a: OutlookAssumptions): Omit<Forecast, "drivers" | "basePlan"> {
   const s = inputs.seeds;
   const pay = resolveBasePay(s, a, TAX_YEARS[s.taxYear]!);
   const nearTermThrough = nearTermEnd(s, a);

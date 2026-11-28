@@ -5,7 +5,7 @@ import type { OutlookPlan } from "@/lib/profile/outlook";
 import type { ScenarioRun } from "@/lib/scenarios/engine";
 import { personChange, type BuyHome, type PersonChange, type Scenario, type ScenarioModel } from "@/lib/scenarios/types";
 import type { ReactNode } from "react";
-import { Block, Dollars, Line, money, MonthField, Pct, tiny, Whole } from "./ui";
+import { Block, Dollars, Line, money, MonthField, Pct, tiny, Whole } from "./planUi";
 
 /**
  * The controls for one scenario: each starts from today's plan (blank = the forecast's
@@ -40,7 +40,7 @@ export function Editor({ s, onChange, people, plan, run, buy, firstKey }: Props)
             <Line label="Raise / yr">
               <Pct label={`${p.name}'s yearly raise`} value={c.raise} placeholder={plan.salaryGrowth} onChange={(raise) => setPerson({ ...c, raise })} />
               <span className="ml-2 text-[11px] text-muted">bonus</span>
-              <Pct label={`${p.name}'s estimated bonuses, % of today's plan`} value={c.bonusLevel === 1 ? null : c.bonusLevel} placeholder={1} onChange={(v) => setPerson({ ...c, bonusLevel: v ?? 1 })} />
+              <Pct label={`${p.name}'s estimated bonuses, % of the drivers' estimate`} value={c.bonusLevel === 1 ? null : c.bonusLevel} placeholder={1} onChange={(v) => setPerson({ ...c, bonusLevel: v ?? 1 })} />
             </Line>
             <Line label="New job" hint="From this month: a new base salary (raises each January after), and its bonus as a % of base (blank: today's bonus, scaled with pay)">
               <MonthField label={`${p.name}: new job from`} value={c.jobChange?.from ?? null} onChange={(from) => setPerson({ ...c, jobChange: from ? { salary: c.jobChange?.salary ?? p.salary, bonusPct: c.jobChange?.bonusPct ?? null, from } : null })} />
@@ -84,7 +84,7 @@ export function Editor({ s, onChange, people, plan, run, buy, firstKey }: Props)
             </button>
           </Line>
         ))}
-        <label className="flex items-center gap-1.5 py-[3px] text-[11px] text-fg-2" title="Today's plan keeps today's childcare as it is; tick to have today's children leave care by the age bands below">
+        <label className="flex items-center gap-1.5 py-[3px] text-[11px] text-fg-2" title="Untick: today's childcare carries on as it is; tick to have today's children leave care by the age bands">
           <input type="checkbox" checked={s.children.ageOut} onChange={(e) => set({ children: { ...s.children, ageOut: e.target.checked } })} />
           Today&apos;s children leave care as they grow
         </label>

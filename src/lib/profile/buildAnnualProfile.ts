@@ -212,6 +212,9 @@ export function transfersInTransit(book: Book, end: string): InTransitTransfer[]
   return out;
 }
 
+/** All matched transfers in flight at the end of `end`: money that left one of the household's accounts and hadn't landed in the other. */
+export const inTransitCents = (book: Book, end: string): number => transfersInTransit(book, end).reduce((s, t) => s + t.cents, 0);
+
 /** `dependents` (from the tax profile) only feed the outlook's tax on base pay. */
 export function buildAnnualProfile(book: Book, settings: FinancialProfileSettings, dependents: TaxDependent[] = []): AnnualProfileReport {
   const today = book.today;

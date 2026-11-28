@@ -5,7 +5,7 @@ import { StatementPlan } from "@/components/ledger/StatementPlan";
 import { useApi } from "@/components/ledger/useApi";
 import { notifyLedgerChanged } from "@/components/shell/AppShell";
 import { ErrorNote, Loading, PageBody, Tabs, useTabParam } from "@/components/ui/kit";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AccountsPanel } from "./AccountsPanel";
 import { CategorizeQueue } from "./CategorizeQueue";
 import { CoveragePanel } from "./CoveragePanel";
@@ -18,8 +18,6 @@ import { useBookReport } from "./useBookReport";
 
 const TABS = ["import", "plan", "transactions", "categorize", "transfers", "issues", "coverage", "checks", "documents", "accounts"] as const;
 type Tab = (typeof TABS)[number];
-/** Tabs drawn from the Book's report (one load shared between them). */
-const FROM_BOOK = new Set<Tab>(["plan", "issues", "coverage", "checks"]);
 
 /**
  * Everything about the data behind the figures, in four clusters: get statements in (upload,
@@ -36,12 +34,28 @@ export function StatementsClient({ requiresApiSecret }: { requiresApiSecret: boo
     setVersion((v) => v + 1);
     notifyLedgerChanged();
   }, []);
-  const book = useBookReport(api, version, FROM_BOOK.has(tab));
+  // The Book's report loads with the page, whatever tab is open, so every tab's count is on
+  // its label from the start (not only once that tab has been visited).
+  const book = useBookReport(api, version, true);
   const r = book.data;
   const issues = r ? openIssues(r).inRange.length + r.stale.length : null;
+  const toDownload = r ? r.plan.institutions.flatMap((i) => i.accounts.flatMap((a) => a.statements)).filter((s) => s.status === "ready").length + r.plan.stubs.flatMap((e) => e.stubs).filter((s) => s.status === "ready").length : null;
+  const checksOff = r ? r.checks.filter((c) => c.failed > 0 || c.missing > 0).length : null;
   const [queue, setQueue] = useState<{ categorize: number | null; transfers: number | null }>({ categorize: null, transfers: null });
   const setCategorize = useCallback((n: number) => setQueue((c) => ({ ...c, categorize: n })), []);
   const setTransfers = useCallback((n: number) => setQueue((c) => ({ ...c, transfers: n })), []);
+  // The two queues' counts from the same list they show, read with the page; the open queue keeps its own count current as rows are answered.
+  useEffect(() => {
+    if (!api.ready) return;
+    let live = true;
+    api
+      .call<{ needsReview: unknown[]; transfers: { unmatched: unknown[]; ambiguous: unknown[]; suggestions: unknown[] } }>("/api/ledger/review")
+      .then((d) => live && setQueue({ categorize: d.needsReview.length, transfers: d.transfers.unmatched.length + d.transfers.ambiguous.length + d.transfers.suggestions.length }))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [api, version]);
 
   // The Transactions filters live in the URL; leaving that tab drops them, so another tab's address is just its tab.
   const setTab = (t: Tab) => {
@@ -54,13 +68,13 @@ export function StatementsClient({ requiresApiSecret }: { requiresApiSecret: boo
       <Tabs
         tabs={[
           { id: "import", label: "Import" },
-          { id: "plan", label: "To download" },
+          { id: "plan", label: "To download", count: toDownload },
           { id: "transactions", label: "Transactions", sep: true },
           { id: "categorize", label: "Categorize", count: queue.categorize },
           { id: "transfers", label: "Transfers", count: queue.transfers },
           { id: "issues", label: "Issues", count: issues, sep: true },
           { id: "coverage", label: "Coverage" },
-          { id: "checks", label: "Checks" },
+          { id: "checks", label: "Checks", count: checksOff },
           { id: "documents", label: "Documents", sep: true },
           { id: "accounts", label: "Accounts" },
         ]}

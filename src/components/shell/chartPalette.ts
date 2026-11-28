@@ -101,7 +101,10 @@ export function chartChrome(p: ChartPalette) {
         color: p.tooltipFg,
         fontSize: 12,
         padding: "6px 10px",
+        // Long words (a month's events) wrap inside the chart instead of widening the tooltip past it.
+        whiteSpace: "normal",
       } as CSSProperties,
+      wrapperStyle: { maxWidth: "calc(100% - 8px)", zIndex: 3 } as CSSProperties,
       itemStyle: { color: p.tooltipFg, padding: 0 } as CSSProperties,
       labelStyle: { color: p.tooltipFg, fontWeight: 600, marginBottom: 2 } as CSSProperties,
       cursor: { fill: p.grid, fillOpacity: 0.5 },

@@ -3,7 +3,7 @@
 import { EM_DASH, NA, usdCompact } from "@/lib/formatMoney";
 import { useState, type ReactNode } from "react";
 
-/** Small, dense controls and formats for the Scenarios page (Terminal density first). */
+/** Small, dense controls and formats for the base case and Scenarios (Terminal density first). */
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** "2027-03" → "Mar 2027". */

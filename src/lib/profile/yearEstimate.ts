@@ -30,7 +30,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 export function yearEstimate(d: ForecastData): YearEstimate | null {
   const r = d.profile;
   if (!r.seeds || !r.ytd) return null;
-  const f = buildForecast({ seeds: r.seeds, bonusFacts: d.bonusFacts }, r.settings.outlook);
+  const f = buildForecast({ seeds: r.seeds, bonusFacts: d.bonusFacts, plan: d.plan }, r.settings.outlook);
   const ps = yearPeriods(f, r, { actualYears: 1, throughYear: r.currentYear });
   const total = ps.find((p) => p.kind === "TOTAL" && p.year === r.currentYear);
   const rest = ps.find((p) => p.id === `${r.currentYear}-rest`);

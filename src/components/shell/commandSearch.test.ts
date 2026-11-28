@@ -7,6 +7,7 @@ import { TERMINAL_COMMANDS } from "./terminalCommands";
 const SOURCES: Record<string, string> = {
   "/net-worth": "net-worth/NetWorthClient",
   "/investments": "investments/InvestmentsClient",
+  "/forecast": "forecast/ForecastTabs",
   "/fire": "fire/FireClient",
   "/home-budget": "home-budget/HomeBudgetClient",
   "/tax-accounts": "tax-accounts/TaxAccountsClient",

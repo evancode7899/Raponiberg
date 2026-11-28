@@ -1,11 +1,23 @@
 /**
- * Scenarios: named "what if" plans the owner compares side by side against today's plan
- * (the shared forecast, lib/forecast). A scenario only lists what it changes; everything it
- * leaves alone is today's plan, so a new scenario starts identical to it. Stored as one
- * JSON file in the data folder (lib/scenarios/store.ts), covered by backup and restore.
+ * Plans laid on the forecast's drivers (lib/forecast): pay by year, children, a partner
+ * stopping work, a home, spending. One of them is the base case (data/forecast-plan.json):
+ * the forecast every page reads (FIRE, Goals, Home budget, Taxes) runs on it. The others are
+ * scenarios (data/scenarios.json), alternatives compared side by side against the base case
+ * on Forecast › Scenarios. A plan only lists what it changes from the drivers; a new
+ * scenario starts as a copy of the base case. Both files are in the data folder, covered by
+ * backup and restore.
  *
  * Money is integer cents, rates are ratios, dates are months (YYYY-MM).
  */
+
+/** One calendar year of an adult's pay, typed: null keeps the plan's figure. */
+export type YearIncome = {
+  year: number;
+  /** Annual base salary from January (later untyped years raise from it). */
+  salary: number | null;
+  /** Bonuses paid in the year, all told (what a stub already shows counts toward it). */
+  bonus: number | null;
+};
 
 /** One adult's pay, changed. Every field left null keeps today's plan. */
 export type PersonChange = {
@@ -20,6 +32,8 @@ export type PersonChange = {
   partTime: { from: string; share: number } | null;
   /** Stops working from `from`: pay, bonuses and retirement saving stop. `endsCare`: childcare that needs both adults working stops too. */
   stop: { from: string; endsCare: boolean } | null;
+  /** Pay typed year by year, in year order. */
+  byYear: YearIncome[];
 };
 
 /** A child the scenario adds, expected in month `born`. */
@@ -101,11 +115,19 @@ export type ScenarioModel = {
 
 export type ScenarioFile = {
   version: 1;
-  model: ScenarioModel;
   scenarios: Scenario[];
-  /** Scenario ids drawn side by side against today's plan (up to MAX_COMPARED). */
+  /** Scenario ids drawn side by side against the base case (up to MAX_COMPARED). */
   compare: string[];
 };
+
+/** The base case the forecast runs on, and the modeling choices every plan shares (data/forecast-plan.json). */
+export type ForecastPlanFile = {
+  version: 1;
+  base: Scenario;
+  model: ScenarioModel;
+};
+
+export const BASE_ID = "base";
 
 export const MAX_SCENARIOS = 12;
 export const MAX_COMPARED = 4;
@@ -140,9 +162,10 @@ export const emptyScenario = (id: string, name: string): Scenario => ({
   retire: { workYears: 0 },
 });
 
-export const personChange = (personId: string): PersonChange => ({ personId, raise: null, bonusLevel: 1, jobChange: null, partTime: null, stop: null });
+export const personChange = (personId: string): PersonChange => ({ personId, raise: null, bonusLevel: 1, jobChange: null, partTime: null, stop: null, byYear: [] });
 
-export const EMPTY_FILE: ScenarioFile = { version: 1, model: DEFAULT_MODEL, scenarios: [], compare: [] };
+export const EMPTY_FILE: ScenarioFile = { version: 1, scenarios: [], compare: [] };
+export const emptyPlan = (model: ScenarioModel = DEFAULT_MODEL): ForecastPlanFile => ({ version: 1, base: emptyScenario(BASE_ID, "Base case"), model });
 
 // ---------------------------------------------------------------- reading untrusted JSON
 
@@ -168,7 +191,20 @@ function readPerson(v: unknown): PersonChange | null {
     jobChange: jc && month(jc.from) ? { from: month(jc.from)!, salary: cents(jc.salary, 0)!, bonusPct: ratio(jc.bonusPct, null, 0, 10) } : null,
     partTime: pt && month(pt.from) ? { from: month(pt.from)!, share: ratio(pt.share, 0.6, 0, 1)! } : null,
     stop: st && month(st.from) ? { from: month(st.from)!, endsCare: st.endsCare !== false } : null,
+    byYear: readYears(x.byYear),
   };
+}
+
+/** Typed years: one entry a year (the last given wins), each with something typed, in year order. */
+function readYears(v: unknown): YearIncome[] {
+  const by = new Map<number, YearIncome>();
+  const read = (y: unknown): YearIncome | null => {
+    const o = obj(y);
+    if (!o || !num(o.year) || o.year < 1900 || o.year > 2200) return null;
+    return { year: Math.round(o.year), salary: cents(o.salary), bonus: cents(o.bonus) };
+  };
+  for (const e of list(v, read, 80)) if (e.salary != null || e.bonus != null) by.set(e.year, e);
+  return [...by.values()].sort((a, b) => a.year - b.year);
 }
 
 function readBuy(v: unknown): BuyHome | null {
@@ -266,5 +302,15 @@ export function normalizeScenarioFile(v: unknown): ScenarioFile {
   const scenarios = list(x.scenarios, normalizeScenario, MAX_SCENARIOS).filter((s) => !seen.has(s.id) && seen.add(s.id));
   const ids = new Set(scenarios.map((s) => s.id));
   const compare = [...new Set(list(x.compare, (c) => (typeof c === "string" && ids.has(c) ? c : null)))].slice(0, MAX_COMPARED);
-  return { version: 1, model: normalizeModel(x.model), scenarios, compare };
+  return { version: 1, scenarios, compare };
 }
+
+/** Coerces untrusted JSON into a well-formed plan file. `legacyModel`: the model scenarios.json held before the base case had a file of its own. */
+export function normalizeForecastPlan(v: unknown, legacyModel?: unknown): ForecastPlanFile {
+  const x = obj(v) ?? {};
+  const base = normalizeScenario({ ...(obj(x.base) ?? {}), id: BASE_ID }) ?? emptyScenario(BASE_ID, "Base case");
+  return { version: 1, base: { ...base, id: BASE_ID, name: "Base case" }, model: normalizeModel(x.model ?? legacyModel) };
+}
+
+/** The model a scenarios.json from before the plan file held (null when it held none). */
+export const legacyModelOf = (v: unknown): unknown => obj(v)?.model ?? null;

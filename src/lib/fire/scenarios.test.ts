@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OutlookPlan } from "../profile/outlook";
-import { applyScenario, fireScenario, fromFireMark, notOnFire, scenarioId, scenarioOutcome } from "./scenarios";
+import { applyScenario, fireScenario, fromFireMark, notOnFire, relativeTo, scenarioId, scenarioOutcome } from "./scenarios";
 import { emptyScenario } from "../scenarios/types";
 
 // An invented plan.
@@ -37,7 +37,7 @@ describe("FIRE scenarios", () => {
   });
 
   it("runs what FIRE models and names what only the Scenarios page runs", () => {
-    const s = { ...emptyScenario("x", "X"), people: [{ personId: "a", raise: null, bonusLevel: 0, jobChange: null, partTime: null, stop: null }] };
+    const s = { ...emptyScenario("x", "X"), people: [{ personId: "a", raise: null, bonusLevel: 0, jobChange: null, partTime: null, stop: null, byYear: [] }] };
     expect(notOnFire(s)).toEqual(["pay"]);
     expect(notOnFire(fireScenario("Y", { workYears: 2, livingDelta: 0, oneOff: null }))).toEqual([]);
   });
@@ -52,5 +52,16 @@ describe("FIRE scenarios", () => {
     const b = scenarioOutcome(more);
     expect(b.netWorthAtWalkAway!).toBeGreaterThan(a.netWorthAtWalkAway!);
     expect(scenarioOutcome(house).endNetWorth).toBeLessThan(a.endNetWorth);
+  });
+});
+
+describe("a scenario beside the base case", () => {
+  it("counts only what it changes from the base case: FIRE's plan already runs on it", () => {
+    const base = fireScenario("Base", { workYears: 1, livingDelta: 5_000_00, oneOff: { year: 2030, amount: 50_000_00 } });
+    const copy = { ...structuredClone(base), id: "copy", name: "Copy" };
+    expect(relativeTo(copy, base)).toMatchObject({ retire: { workYears: 0 }, spending: { living: null, livingChange: null, oneOffs: [] } });
+    const more = { ...copy, retire: { workYears: 3 }, spending: { ...copy.spending, livingChange: 8_000_00 } };
+    expect(relativeTo(more, base)).toMatchObject({ retire: { workYears: 2 }, spending: { livingChange: 3_000_00, oneOffs: [] } });
+    expect(notOnFire(copy, base)).toEqual([]);
   });
 });

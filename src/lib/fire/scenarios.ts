@@ -20,8 +20,34 @@ export const scenarioId = (name: string) =>
     .replace(/^-|-$/g, "")
     .slice(0, 40);
 
-/** The plan with a scenario's changes. */
-export function applyScenario(plan: OutlookPlan, s: Scenario): OutlookPlan {
+/**
+ * A scenario as what it changes from the base case: FIRE's plan is the forecast, which already
+ * runs on the base case, so a scenario copied from it must not add the base case's one-offs,
+ * living change or years of work a second time.
+ */
+export function relativeTo(s: Scenario, base: Scenario): Scenario {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const ownLiving = s.spending.living !== base.spending.living;
+  const inBase = new Set(base.spending.oneOffs.map((o) => JSON.stringify([o.at, o.amount, o.label])));
+  return {
+    ...s,
+    people: same(s.people, base.people) ? [] : s.people,
+    children: same(s.children, base.children) ? { added: [], ageOut: false } : s.children,
+    housing: same(s.housing, base.housing) ? { rentGrowth: null, buy: null } : s.housing,
+    spending: {
+      living: ownLiving ? s.spending.living : null,
+      livingChange: ownLiving ? s.spending.livingChange : (s.spending.livingChange ?? 0) - (base.spending.livingChange ?? 0) || null,
+      growth: s.spending.growth !== base.spending.growth ? s.spending.growth : null,
+      oneOffs: s.spending.oneOffs.filter((o) => !inBase.has(JSON.stringify([o.at, o.amount, o.label]))),
+    },
+    assumptions: { returnRate: s.assumptions.returnRate !== base.assumptions.returnRate ? s.assumptions.returnRate : null, inflation: s.assumptions.inflation !== base.assumptions.inflation ? s.assumptions.inflation : null },
+    retire: { workYears: s.retire.workYears - base.retire.workYears },
+  };
+}
+
+/** The plan with a scenario's changes (from the base case, when given: see relativeTo). */
+export function applyScenario(plan: OutlookPlan, scenario: Scenario, base?: Scenario | null): OutlookPlan {
+  const s = base ? relativeTo(scenario, base) : scenario;
   const living = Math.max(0, (s.spending.living ?? plan.livingCost) + (s.spending.livingChange ?? 0));
   return {
     ...plan,
@@ -35,7 +61,8 @@ export function applyScenario(plan: OutlookPlan, s: Scenario): OutlookPlan {
 }
 
 /** What a scenario changes that FIRE's plan doesn't model (the Scenarios page does), in words; empty when FIRE runs all of it. */
-export function notOnFire(s: Scenario): string[] {
+export function notOnFire(scenario: Scenario, base?: Scenario | null): string[] {
+  const s = base ? relativeTo(scenario, base) : scenario;
   return [
     ...(s.people.length ? ["pay"] : []),
     ...(s.children.added.length || s.children.ageOut ? ["children"] : []),
