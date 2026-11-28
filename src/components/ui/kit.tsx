@@ -425,9 +425,9 @@ const CALLOUT: Record<"info" | "warn" | "good" | "bad", { cls: string; icon: str
 };
 const CALLOUT_INK = { info: "text-info", warn: "text-warn", good: "text-pos", bad: "text-neg" };
 
-export function Callout({ tone, title, children, action }: { tone: "info" | "warn" | "good" | "bad"; title?: ReactNode; children?: ReactNode; action?: ReactNode }) {
+export function Callout({ tone, title, children, action, errorNote }: { tone: "info" | "warn" | "good" | "bad"; title?: ReactNode; children?: ReactNode; action?: ReactNode; errorNote?: boolean }) {
   return (
-    <div className={`flex gap-2.5 rounded-md border px-3 py-2.5 text-sm ${CALLOUT[tone].cls}`} role={tone === "bad" || tone === "warn" ? "alert" : undefined}>
+    <div className={`flex gap-2.5 rounded-md border px-3 py-2.5 text-sm ${CALLOUT[tone].cls}`} role={tone === "bad" || tone === "warn" ? "alert" : undefined} {...(errorNote ? { "data-error-note": "" } : {})}>
       <span
         aria-hidden
         className={`mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold ${CALLOUT_INK[tone]} border-current`}
@@ -472,8 +472,13 @@ export function Loading({ label = "Loading…", rows = 4 }: { label?: ReactNode;
   );
 }
 
+/** A page that couldn't load what it shows: marked (data-error-note), so the render audit counts it as an error, never as a page that draws nothing. */
 export function ErrorNote({ children }: { children: ReactNode }) {
-  return <Callout tone="bad">{children}</Callout>;
+  return (
+    <Callout tone="bad" errorNote>
+      {children}
+    </Callout>
+  );
 }
 
 // ---------------------------------------------------------------------------- controls

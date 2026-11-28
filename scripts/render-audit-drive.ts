@@ -340,7 +340,13 @@ export async function auditUnit(w: Worker, cfg: DriveConfig, unit: Unit, all: re
     }
     stats.settleMs += t1 - t0;
     stats.collectMs += Date.now() - t1;
-    const v: RawView = { view: name, figures: s.figures, strays: s.strays, chart: s.chart, ...(s.whatIf.length ? { whatIf: s.whatIf } : {}), errors: [...w.errors.splice(0), ...(unsettled ? [unsettled] : [])] };
+    // A page showing its error note (kit ErrorNote) couldn't load what it draws, whether its read failed outright or was
+    // dropped (an abort, which isn't counted above): an error, never a view that simply draws nothing.
+    const noted = page.locator('[data-error-note]:not([role="dialog"] *)').first();
+    const note = (await noted.count())
+      ? await noted.innerText({ timeout: 1000 }).then((t) => `The page shows an error: ${t.replace(/\s+/g, " ").trim().slice(0, 160)}`, () => "The page shows an error.")
+      : null;
+    const v: RawView = { view: name, figures: s.figures, strays: s.strays, chart: s.chart, ...(s.whatIf.length ? { whatIf: s.whatIf } : {}), errors: [...w.errors.splice(0), ...(unsettled ? [unsettled] : []), ...(note ? [note] : [])] };
     const sig = JSON.stringify([s.figures.map((f) => [f.key, f.clearance, f.text]), s.strays, s.whatIf]);
     const repeat = seen.has(sig) && !v.errors.length;
     seen.add(sig);
