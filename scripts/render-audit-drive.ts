@@ -117,10 +117,19 @@ function drawerTokens(): string[] {
  * page to go quiet instead of sampling it.
  */
 function quietProbe() {
-  const w = window as unknown as { __pfAudit?: { fetching: number; changed: number } };
+  const w = window as unknown as { __pfAudit?: { fetching: number; changed: number; beat: number; stalled: number } };
   if (w.__pfAudit) return;
-  const s = { fetching: 0, changed: performance.now() };
+  const s = { fetching: 0, changed: performance.now(), beat: performance.now(), stalled: performance.now() };
   w.__pfAudit = s;
+  // A heartbeat: a tick that comes late means the main thread was busy (hydrating, rendering,
+  // or starved on a loaded runner), so work it queued (an effect that starts a fetch) may not
+  // have run yet. Quiet counts from the last such stall too, not only from the last change
+  // (quietFor), so time spent blocked never passes for time spent idle.
+  setInterval(() => {
+    const now = performance.now();
+    if (now - s.beat > 50) s.stalled = now;
+    s.beat = now;
+  }, 20);
   const f = window.fetch;
   window.fetch = function (this: unknown, ...a: Parameters<typeof fetch>) {
     s.fetching++;
@@ -153,12 +162,16 @@ function quietProbe() {
  * server's HTML, or inside a Suspense boundary that hasn't hydrated.
  */
 function quietFor(quiet: number) {
-  const s = (window as unknown as { __pfAudit?: { fetching: number; changed: number } }).__pfAudit;
-  if (!s || s.fetching > 0) return false;
+  const s = (window as unknown as { __pfAudit?: { fetching: number; changed: number; beat: number; stalled: number } }).__pfAudit;
+  if (!s) return false;
+  const now = performance.now();
+  // The heartbeat overdue: the thread was blocked until this very poll, and the beat that would say so hasn't run yet.
+  if (now - s.beat > 50) s.stalled = now;
+  if (s.fetching > 0) return false;
   const hydrated = (el: Element) => Object.keys(el).some((k) => k.startsWith("__reactFiber$"));
   if (![...document.querySelectorAll('#main, [role="tablist"], [data-audit-view]')].every(hydrated)) return false;
   if (document.querySelector('[data-clearance="verifying"], [data-skeleton]')) return false;
-  return performance.now() - s.changed >= quiet;
+  return now - Math.max(s.changed, s.stalled) >= quiet;
 }
 
 /** When the page last changed anything the audit reads (quietProbe), in the page's clock. Runs in the browser. */
