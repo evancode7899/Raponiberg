@@ -165,9 +165,16 @@ export const CHECKS: Check[] = [
  */
 async function steadyShot(page: Page): Promise<Buffer> {
   await idle(page);
-  await page.evaluate(() => Promise.all([document.fonts.load('16px "UiChecksSans"'), document.fonts.load('16px "UiChecksMono"')]).then(() => document.fonts.ready).then(() => undefined));
-  const ok = await page.evaluate(() => document.fonts.check('16px "UiChecksSans"') && document.fonts.check('16px "UiChecksMono"'));
-  if (!ok) throw new Error("The pinned fonts didn't load: a picture would be drawn in the machine's own fonts.");
+  // Both pinned faces loaded and the page drawing in them. (document.fonts.check alone says yes for a family nobody defined.)
+  const why = await page.evaluate(async () => {
+    const faces = [...document.fonts].filter((f) => ["UiChecksSans", "UiChecksMono"].includes(f.family.replace(/"/g, "")));
+    await Promise.all(faces.map((f) => f.load().catch(() => f)));
+    await document.fonts.ready;
+    if (faces.length !== 2 || faces.some((f) => f.status !== "loaded")) return `pinned faces: ${faces.map((f) => `${f.family} ${f.status}`).join(", ") || "none"}`;
+    const body = getComputedStyle(document.body).fontFamily;
+    return body.includes("UiChecksSans") ? null : `the page draws in ${body}`;
+  });
+  if (why) throw new Error(`The pinned fonts aren't drawn (${why}): a picture would be drawn in the machine's own fonts.`);
   await idle(page);
   return page.screenshot();
 }
@@ -185,16 +192,26 @@ async function context(browser: Browser, base: string): Promise<BrowserContext> 
     const file = FONTS[name];
     return file ? r.fulfill({ status: 200, contentType: "font/woff2", body: readFileSync(path.join(FONT_DIR, file)) }) : r.fulfill({ status: 404 });
   });
+  // Neither is a node in the page (a <style> there is dropped when React hydrates <html>): the faces go to
+  // document.fonts, the rules to an adopted style sheet.
   await ctx.addInitScript(() => {
-    const style = document.createElement("style");
-    style.textContent = [
-      '@font-face { font-family: "UiChecksSans"; src: url(/__ui-checks-font/sans.woff2) format("woff2"); font-weight: 100 900; }',
-      '@font-face { font-family: "UiChecksMono"; src: url(/__ui-checks-font/mono.woff2) format("woff2"); font-weight: 100 900; }',
-      ':root, :root * { --ui-font: "UiChecksSans" !important; --font-ui: "UiChecksSans" !important; --font-mono: "UiChecksMono" !important; }',
-      'html, body, body * { font-family: "UiChecksSans" !important; }',
-      'code, pre, kbd, samp, .font-mono, code *, pre *, kbd *, .font-mono * { font-family: "UiChecksMono" !important; }',
-    ].join("\n");
-    document.documentElement.appendChild(style);
+    for (const [family, file] of [
+      ["UiChecksSans", "sans"],
+      ["UiChecksMono", "mono"],
+    ]) {
+      const face = new FontFace(family!, `url(/__ui-checks-font/${file}.woff2) format("woff2")`, { weight: "100 900" });
+      document.fonts.add(face);
+      void face.load().catch(() => {});
+    }
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(
+      [
+        ':root, :root * { --ui-font: "UiChecksSans" !important; --font-ui: "UiChecksSans" !important; --font-mono: "UiChecksMono" !important; }',
+        'html, body, body * { font-family: "UiChecksSans" !important; }',
+        'code, pre, kbd, samp, .font-mono, code *, pre *, kbd *, .font-mono * { font-family: "UiChecksMono" !important; }',
+      ].join("\n"),
+    );
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   });
   await ctx.addInitScript(quietProbe);
   return ctx;
