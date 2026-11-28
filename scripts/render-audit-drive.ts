@@ -196,6 +196,8 @@ export type Worker = {
   asked: Map<string, Asked> | null;
   /** Every path the unit's page was on (loaded, redirected or routed to in place). */
   visited: Set<string>;
+  /** Writes the audit refused this unit (a saved input): the page may say it couldn't save, which is the audit's doing. */
+  refused: { n: number };
 };
 
 /** A worker's context: the demo's day, the lock screen passed, every row drawn, writes refused, and the quiet probe. */
@@ -213,13 +215,16 @@ export async function openWorker(browser: Browser, cfg: DriveConfig): Promise<Wo
   await context.addInitScript(() => localStorage.setItem("pf-tour-done", "1"));
   await context.addInitScript(quietProbe);
   // The audit only looks: any write (a saved input, a decision) is refused, so the data the sweep cleared is the data drawn.
+  const refused = { n: 0 };
   await context.route(/\/api\//, (r) => {
     const q = r.request();
-    return q.method() === "GET" || (q.method() === "POST" && new URL(q.url()).pathname === "/api/proof") ? r.continue() : r.abort();
+    if (q.method() === "GET" || (q.method() === "POST" && new URL(q.url()).pathname === "/api/proof")) return r.continue();
+    refused.n++;
+    return r.abort();
   });
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
-  const w: Worker = { context, page, errors: [], net: { inflight: 0, last: Date.now() }, asked: null, visited: new Set() };
+  const w: Worker = { context, page, errors: [], net: { inflight: 0, last: Date.now() }, asked: null, visited: new Set(), refused };
   const origin = new URL(cfg.base).origin;
   page.on("request", (q: Request) => {
     w.net.inflight++;
@@ -273,6 +278,7 @@ async function reset(w: Worker, cfg: DriveConfig) {
     sessionStorage.clear();
   });
   w.errors.length = 0;
+  w.refused.n = 0;
 }
 
 /** Waits until the view's data has loaded and nothing changes: no request in flight, no figure verifying, nothing redrawn for quietMs. */
@@ -341,9 +347,10 @@ export async function auditUnit(w: Worker, cfg: DriveConfig, unit: Unit, all: re
     stats.settleMs += t1 - t0;
     stats.collectMs += Date.now() - t1;
     // A page showing its error note (kit ErrorNote) couldn't load what it draws, whether its read failed outright or was
-    // dropped (an abort, which isn't counted above): an error, never a view that simply draws nothing.
+    // dropped (an abort, which isn't counted above): an error, never a view that simply draws nothing. Unless the audit
+    // refused a write this unit: then the note is the page saying it couldn't save (the audit only looks).
     const noted = page.locator('[data-error-note]:not([role="dialog"] *)').first();
-    const note = (await noted.count())
+    const note = !w.refused.n && (await noted.count())
       ? await noted.innerText({ timeout: 1000 }).then((t) => `The page shows an error: ${t.replace(/\s+/g, " ").trim().slice(0, 160)}`, () => "The page shows an error.")
       : null;
     const v: RawView = { view: name, figures: s.figures, strays: s.strays, chart: s.chart, ...(s.whatIf.length ? { whatIf: s.whatIf } : {}), errors: [...w.errors.splice(0), ...(unsettled ? [unsettled] : []), ...(note ? [note] : [])] };
