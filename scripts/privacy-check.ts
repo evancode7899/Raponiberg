@@ -48,7 +48,7 @@ import { readHealthPlans } from "../src/lib/medical/plans.ts";
 import { readMedicalDocs } from "../src/lib/medical/store.ts";
 import { defaultInputs as defaultMortgageInputs } from "../src/lib/mortgage/inputs.ts";
 import { pageInputsFilePath } from "../src/lib/pageInputs.ts";
-import { readScenarios } from "../src/lib/scenarios/store.ts";
+import { readForecastPlan, readScenarios } from "../src/lib/scenarios/store.ts";
 import { DEFAULT_BUY, DEFAULT_MODEL } from "../src/lib/scenarios/types.ts";
 import { normalizeProfile, TAX_PROFILE_KEY } from "../src/lib/tax/profile.ts";
 import { readTaxDocs } from "../src/lib/taxdocs/store.ts";
@@ -203,11 +203,11 @@ if (existsSync(pageInputsFilePath())) {
   }
 }
 
-// ---- scenario figures (data/scenarios.json: salaries, home prices, living cost typed in, in cents)
+// ---- plan figures (data/scenarios.json and data/forecast-plan.json: salaries, bonuses, home prices, living cost typed in, in cents)
 {
-  const money = new Set(["salary", "price", "insurance", "hoa", "utilities", "living", "amount", "carePerChild", "carePerChildDefault", "otherPerChild", "rent"]);
+  const money = new Set(["salary", "bonus", "price", "insurance", "hoa", "utilities", "living", "amount", "carePerChild", "carePerChildDefault", "otherPerChild", "rent"]);
   const defaults = new Set<number>([...Object.values(DEFAULT_BUY), ...Object.values(DEFAULT_MODEL)].filter((v): v is number => typeof v === "number"));
-  walk(readScenarios(), (key, v) => {
+  walk([readScenarios(), readForecastPlan()], (key, v) => {
     if (typeof v !== "number" || !money.has(key) || defaults.has(v)) return;
     const d = Math.round(v / 100);
     if (d >= 10_000 && d % 2_500 !== 0) figure(d);

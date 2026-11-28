@@ -527,7 +527,7 @@ function Expected({ fdata }: { fdata: ForecastData | null }) {
   const next = useMemo(() => {
     const seeds = fdata?.profile.seeds;
     if (!fdata || !seeds) return [];
-    return expectedBonuses(buildForecast({ seeds, bonusFacts: fdata.bonusFacts }, fdata.profile.settings.outlook));
+    return expectedBonuses(buildForecast({ seeds, bonusFacts: fdata.bonusFacts, plan: fdata.plan }, fdata.profile.settings.outlook));
   }, [fdata]);
   if (!next.length) return null;
   return (

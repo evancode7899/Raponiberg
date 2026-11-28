@@ -58,3 +58,36 @@ export function chartTable(rows: readonly Point[], x: string, series: readonly {
     body: rows.map((r) => [String(r[x] ?? ""), ...series.map((s) => (typeof r[s.key] === "number" ? format(r[s.key] as number) : ""))]),
   };
 }
+
+/**
+ * A value axis drawn tight around what the chart shows: round ticks (1, 2, 2.5 or 5 × a power
+ * of ten) with the lowest just under the smallest value and the highest just over the largest.
+ * Recharts' own "auto" rounds its step to any multiple of 0.05 × a power of ten and then centers
+ * the ticks, which could put a net worth whose worst month was −$164k on an axis down to −$350k.
+ * Zero is a tick whenever the values cross it. Null with nothing to draw.
+ */
+export function niceAxis(values: readonly (number | null | undefined)[], maxTicks = 5): { domain: [number, number]; ticks: number[] } | null {
+  const vs = values.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  if (!vs.length) return null;
+  let lo = Math.min(...vs);
+  let hi = Math.max(...vs);
+  if (lo === hi) {
+    const pad = Math.abs(lo) * 0.1 || 1;
+    lo -= pad;
+    hi += pad;
+  }
+  const span = hi - lo;
+  const intervals = Math.max(1, maxTicks - 1);
+  const mag = 10 ** Math.floor(Math.log10(span / intervals));
+  for (const k of [1, 2, 2.5, 5, 10, 20]) {
+    const step = k * mag;
+    const a = Math.floor(lo / step) * step;
+    const b = Math.ceil(hi / step) * step;
+    if (Math.round((b - a) / step) <= intervals) {
+      const ticks: number[] = [];
+      for (let t = a; t <= b + step / 2; t += step) ticks.push(Math.round(t / step) * step || 0);
+      return { domain: [ticks[0]!, ticks.at(-1)!], ticks };
+    }
+  }
+  return { domain: [lo, hi], ticks: [lo, hi] };
+}

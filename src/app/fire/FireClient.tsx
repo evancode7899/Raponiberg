@@ -119,7 +119,7 @@ function Fire({
     setMsg(null);
   };
 
-  const forecast = useMemo(() => buildForecast({ seeds: s, bonusFacts: data.bonusFacts }, a), [s, data.bonusFacts, a]);
+  const forecast = useMemo(() => buildForecast({ seeds: s, bonusFacts: data.bonusFacts, plan: data.plan }, a), [s, data.bonusFacts, data.plan, a]);
   const pay = forecast.pay;
   const plans = useMemo(() => firePlans(forecast), [forecast]);
   const f = useMemo(() => analyzeFire(plans.full, plans.base, { asOf: s.start.asOf, retirementAge: a.retirementAge }), [plans, s.start.asOf, a.retirementAge]);

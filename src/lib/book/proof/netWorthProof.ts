@@ -6,6 +6,7 @@ import type { Book } from "../load.ts";
 import { household } from "../householdView.ts";
 import { buildCashFlowReport } from "../reports/cashFlow.ts";
 import { buildNetWorth, netWorthSpanQuality } from "../reports/netWorth.ts";
+import { inTransitCents } from "../../profile/buildAnnualProfile.ts";
 import type { CheckId } from "../types.ts";
 import { checksFor, estimatesFor, isIsoDate, sumCheck } from "./common.ts";
 import type { ChainLine, Proof, ProofBlock, ProofEstimate, ProofGroup, ProofKind, ProofLink, ProofRow } from "./types.ts";
@@ -45,6 +46,8 @@ export type NetWorthDescriptor =
       start: string;
       end: string;
       accountIds?: string[];
+      /** Count transfers in transit at both ends as the household's (Annual's net worth does): the Dashboard's changes. Household only. */
+      transit?: true;
     };
 
 type BalanceDescriptor = Extract<NetWorthDescriptor, { metric: "balance" }>;
@@ -93,6 +96,7 @@ export function parseNetWorthDescriptor(d: Record<string, unknown>): NetWorthDes
       start: d.start,
       end: d.end,
       ...accounts,
+      ...(d.transit === true && !accounts.accountIds ? { transit: true as const } : {}),
     };
   }
   return { error: "metric must be balance or change." };
@@ -422,9 +426,16 @@ export function buildChangeProof(book: Book, d: ChangeDescriptor): Proof {
       for (const k of Object.keys(total) as (keyof Parts)[]) total[k] += x[k];
     }
 
-  const figureCents = total.closing - total.opening;
   const first = periods[0];
   const last = periods.at(-1);
+  // Counting money mid-move between the household's own accounts at both ends (as Annual's
+  // net worth does): a transfer that left one account and hadn't landed is still the household's.
+  const transit = d.transit && !ids && first ? { opening: inTransitCents(book, addDays(first.start, -1)), closing: inTransitCents(book, last!.end) } : { opening: 0, closing: 0 };
+  total.opening += transit.opening;
+  total.closing += transit.closing;
+  total.transfer += transit.closing - transit.opening;
+  const figureCents = total.closing - total.opening;
+  const transitNote = (all: number, moving: number) => (moving ? `Balances ${formatUsdFromCents(all - moving)} plus ${formatUsdFromCents(moving)} of transfers in transit that day: left one of your accounts, not yet landed in the other.` : undefined);
   const balance = (date: string): ProofLink["descriptor"] => ({
     report: "net-worth",
     metric: "balance",
@@ -466,6 +477,7 @@ export function buildChangeProof(book: Book, d: ChangeDescriptor): Proof {
     label: `Opening, end of ${first ? addDays(first.start, -1) : d.start}`,
     value: { cents: total.opening },
     source: "proven",
+    note: transitNote(total.opening, transit.opening),
     ...(first
       ? {
           link: {
@@ -571,6 +583,7 @@ export function buildChangeProof(book: Book, d: ChangeDescriptor): Proof {
     label: `Closing, end of ${last?.end ?? d.end}`,
     value: { cents: total.closing },
     source: estimated ? "estimate" : "proven",
+    note: transitNote(total.closing, transit.closing),
     ...(last
       ? {
           link: { label: "the closing balance", descriptor: balance(last.end) },
@@ -591,7 +604,7 @@ export function buildChangeProof(book: Book, d: ChangeDescriptor): Proof {
         label: p.label,
         ...(p.through ? { sub: `to ${p.through}` } : {}),
         value: {
-          cents: ids ? periodChange(periods, p, ids) : p.household.closingCents - p.household.openingCents,
+          cents: ids ? periodChange(periods, p, ids) : p.household.closingCents - p.household.openingCents + (d.transit ? inTransitCents(book, p.end) - inTransitCents(book, addDays(p.start, -1)) : 0),
         },
         link: {
           label: p.label,

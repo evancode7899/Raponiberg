@@ -351,3 +351,11 @@ export function walkAwayTable(plan: OutlookPlan): WalkAwayRow[] {
 export function financialIndependenceYear(rows: WalkAwayRow[]): WalkAwayRow | null {
   return rows.find((r) => r.coverage != null && r.coverage >= 1) ?? null;
 }
+
+/** A plan's month-by-month changes (the base case's, `adjust`) to one line, summed over a calendar year. */
+export function planAdjustIn(plan: Pick<OutlookPlan, "adjust">, year: number, field: keyof MonthAdjust): number {
+  if (!plan.adjust) return 0;
+  let t = 0;
+  for (let m = 1; m <= 12; m++) t += plan.adjust[`${year}-${String(m).padStart(2, "0")}`]?.[field] ?? 0;
+  return t;
+}

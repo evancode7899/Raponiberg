@@ -12,26 +12,25 @@ import { buildForecast } from "@/lib/forecast/forecast";
 import type { ForecastData } from "@/lib/forecast/load";
 import { metricsOf } from "@/lib/scenarios/compare";
 import { runScenario, type ScenarioContext, type ScenarioRun } from "@/lib/scenarios/engine";
-import { emptyScenario, MAX_COMPARED, MAX_SCENARIOS, personChange, type BuyHome, type Scenario, type ScenarioFile } from "@/lib/scenarios/types";
+import { BASE_ID, MAX_COMPARED, MAX_SCENARIOS, personChange, type BuyHome, type PersonChange, type Scenario, type ScenarioFile } from "@/lib/scenarios/types";
 import { taxYearParams } from "@/lib/tax/params";
-import Link from "next/link";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { DifferenceTable, MonthTable, PathChart, type Col } from "./Compare";
-import { addMonths, Editor, ModelEditor } from "./Editor";
-import { dayLabel, monthLabel, tiny } from "./ui";
+import { addMonths, Editor } from "./Editor";
+import { dayLabel, monthLabel, tiny } from "./planUi";
 
-const TODAY = "today";
-const TODAY_PLAN = emptyScenario(TODAY, "Today's plan");
+const TODAY = BASE_ID;
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 /**
- * Scenarios: today's plan (the shared forecast) beside up to four named what-ifs — pay,
- * children, a home, spending, assumptions — each rerun on every edit by the scenario
- * engine (lib/scenarios), which lays the changes on the forecast's own engine. Saved in
- * data/scenarios.json as they're edited. Estimates only: nothing here is proven or enters
- * a proven total.
+ * Forecast › Scenarios: the base case (the plan the forecast runs on, set on the Forecast
+ * tab) beside up to four alternatives. Each alternative is a whole plan on the same drivers,
+ * started as a copy of the base case, rerun on every edit by the scenario engine
+ * (lib/scenarios), which lays the plan on the forecast's own engine. Saved in
+ * data/scenarios.json as they're edited. Estimates only: nothing here is proven or enters a
+ * proven total, and no other page reads an alternative (FIRE's Levers aside).
  */
-export function ScenariosClient({ requiresApiSecret }: { requiresApiSecret: boolean }) {
+export function ScenariosClient({ requiresApiSecret, onEditBase }: { requiresApiSecret: boolean; onEditBase: () => void }) {
   const api = useApi(requiresApiSecret);
   const [fc, setFc] = useState(() => cachedResponse<ForecastData>("/api/forecast"));
   const [book, setBook] = useState(() => cachedResponse<ScenariosBook>("/api/scenarios"));
@@ -56,18 +55,21 @@ export function ScenariosClient({ requiresApiSecret }: { requiresApiSecret: bool
       <ApiSecretField api={api} />
       {error && <ErrorNote>{error}</ErrorNote>}
       {!api.ready ? null : !fc || !book || !saved ? (
-        !error && <Loading label="Running today's plan and your scenarios…" />
+        !error && <Loading label="Running the base case and your scenarios…" />
       ) : !fc.profile.seeds ? (
-        <BlockedNote what="today's plan (the forecast's starting point)" blockers={fc.profile.seedBlockers} limit={12} withheld />
+        <BlockedNote what="the base case (the forecast's starting point)" blockers={fc.profile.seedBlockers} limit={12} withheld />
       ) : (
-        <Body fc={fc} book={book} initial={saved.file} buy={saved.buy} save={save} />
+        <Body fc={fc} book={book} initial={saved.file} buy={saved.buy} save={save} onEditBase={onEditBase} />
       )}
     </PageBody>
   );
 }
 
-function Body({ fc, book, initial, buy, save }: { fc: ForecastData; book: ScenariosBook; initial: ScenarioFile; buy: Omit<BuyHome, "at">; save: (f: ScenarioFile) => Promise<ScenarioFile> }) {
+function Body({ fc, book, initial, buy, save, onEditBase }: { fc: ForecastData; book: ScenariosBook; initial: ScenarioFile; buy: Omit<BuyHome, "at">; save: (f: ScenarioFile) => Promise<ScenarioFile>; onEditBase: () => void }) {
   const seeds = fc.profile.seeds!;
+  // The saved base case: the first column, and what a new scenario starts from.
+  const TODAY_PLAN = fc.plan.base;
+  const model = fc.plan.model;
   const [file, setFile] = useState(initial);
   const [selected, setSelected] = useState<string>(initial.compare[0] ?? initial.scenarios[0]?.id ?? TODAY);
   const [status, setStatus] = useState<"saved" | "saving" | "error">("saved");
@@ -90,10 +92,11 @@ function Body({ fc, book, initial, buy, save }: { fc: ForecastData; book: Scenar
     return () => clearTimeout(t);
   }, [file, save]);
 
+  // Every plan, the base case too, is laid on the drivers' forecast.
   const forecast = useMemo(() => buildForecast({ seeds, bonusFacts: fc.bonusFacts }, fc.profile.settings.outlook), [seeds, fc]);
   // The engine and the tables follow a deferred copy of the file: typing stays on the urgent path, the reruns are interruptible.
   const shown = useDeferredValue(file);
-  const ctx = useMemo<ScenarioContext>(() => ({ forecast, seeds, facts: book.facts, model: shown.model, params: taxYearParams(seeds.taxYear) }), [forecast, seeds, book.facts, shown.model]);
+  const ctx = useMemo<ScenarioContext>(() => ({ forecast, seeds, facts: fc.plan.facts, model, params: taxYearParams(seeds.taxYear) }), [forecast, seeds, fc.plan.facts, model]);
   // One run per scenario object: an edit reruns only the scenario it changed.
   const runs = useMemo(() => ({ ctx, map: new WeakMap<Scenario, ScenarioRun>() }), [ctx]);
   const runOf = useCallback(
@@ -116,7 +119,7 @@ function Body({ fc, book, initial, buy, save }: { fc: ForecastData; book: Scenar
       const run = runOf(s);
       return [{ id, name: s.name, run, today: id === TODAY, m: metricsOf(run, { startKey, window: run.firstChange ?? firstKey, horizonYear, goals: book.goals }) }];
     });
-  }, [shown, runOf, startKey, firstKey, horizonYear, book.goals]);
+  }, [shown, runOf, startKey, firstKey, horizonYear, book.goals, TODAY_PLAN]);
 
   const current = file.scenarios.find((s) => s.id === selected) ?? null;
   const shownCurrent = shown.scenarios.find((s) => s.id === selected) ?? null;
@@ -159,24 +162,24 @@ function Body({ fc, book, initial, buy, save }: { fc: ForecastData; book: Scenar
   const people = forecast.pay.people;
   const earner = [...people].sort((a, b) => b.salary - a.salary)[0];
   const partner = people.length > 1 ? [...people].sort((a, b) => a.salary - b.salary)[0] : null;
+  // Each starts as a copy of the base case with the one change made.
+  const fromBase = (name: string, change: (s: Scenario) => void = () => {}): Scenario => {
+    const s: Scenario = { ...structuredClone(TODAY_PLAN), id: uid(), name };
+    change(s);
+    return s;
+  };
+  const withPerson = (s: Scenario, id: string, patch: Partial<PersonChange>) => {
+    const c = s.people.find((x) => x.personId === id) ?? personChange(id);
+    s.people = [...s.people.filter((x) => x.personId !== id), { ...c, ...patch }];
+  };
   const quick: { label: string; make: () => Scenario }[] = [
-    {
-      label: "Another child",
-      make: () => ({ ...emptyScenario(uid(), "Another child"), children: { added: [{ id: uid(), label: "Child", born: addMonths(firstKey, 9) }], ageOut: false } }),
-    },
-    { label: "Buy a home", make: () => ({ ...emptyScenario(uid(), "Buy a home"), housing: { rentGrowth: null, buy: { ...buy, at: addMonths(firstKey, 12) } } }) },
-    ...(partner
-      ? [{ label: `${partner.name} stops work`, make: () => ({ ...emptyScenario(uid(), `${partner.name} stops work`), people: [{ ...personChange(partner.personId), stop: { from: addMonths(firstKey, 6), endsCare: true } }] }) }]
-      : []),
+    { label: "Another child", make: () => fromBase("Another child", (s) => void s.children.added.push({ id: uid(), label: "Child", born: addMonths(firstKey, 9) })) },
+    ...(TODAY_PLAN.housing.buy ? [] : [{ label: "Buy a home", make: () => fromBase("Buy a home", (s) => void (s.housing = { ...s.housing, buy: { ...buy, at: addMonths(firstKey, 12) } })) }]),
+    ...(partner ? [{ label: `${partner.name} stops work`, make: () => fromBase(`${partner.name} stops work`, (s) => withPerson(s, partner.personId, { stop: { from: addMonths(firstKey, 6), endsCare: true } })) }] : []),
     ...(earner
-      ? [
-          {
-            label: `${earner.name}: new job`,
-            make: () => ({ ...emptyScenario(uid(), `${earner.name}: new job`), people: [{ ...personChange(earner.personId), jobChange: { from: addMonths(firstKey, 6), salary: Math.round((earner.salary * 1.2) / 100_000) * 100_000, bonusPct: null } }] }),
-          },
-        ]
+      ? [{ label: `${earner.name}: new job`, make: () => fromBase(`${earner.name}: new job`, (s) => withPerson(s, earner.personId, { jobChange: { from: addMonths(firstKey, 6), salary: Math.round((earner.salary * 1.2) / 100_000) * 100_000, bonusPct: null } })) }]
       : []),
-    { label: "Blank", make: () => emptyScenario(uid(), `Scenario ${file.scenarios.length + 1}`) },
+    { label: "Copy of the base case", make: () => fromBase(`Scenario ${file.scenarios.length + 1}`) },
   ];
 
   const colorOf = (id: string) => {
@@ -187,17 +190,13 @@ function Body({ fc, book, initial, buy, save }: { fc: ForecastData; book: Scenar
   return (
     <>
       <p className="text-[12px] leading-snug text-muted">
-        Each scenario is today&apos;s plan — the{" "}
-        <Link href="/forecast" className="text-accent hover:underline">
-          forecast
-        </Link>{" "}
-        from balances proven through <span className="text-fg-2">{dayLabel(seeds.start.asOf)}</span> — with only what you change. Nothing here enters a proven figure.
+        Each scenario is a whole plan beside the base case, on the same drivers and balances proven through <span className="text-fg-2">{dayLabel(seeds.start.asOf)}</span>; a new one starts as a copy of the base case. Only the base case drives the other pages; nothing here enters a proven figure.
         <span className="ml-2 text-faint">{status === "saving" ? "saving…" : status === "error" ? "not saved: check the app is running" : "saved"}</span>
       </p>
 
-      <WhatIf why="Scenarios: estimates on today's plan" className="flex min-w-0 flex-col gap-3">
+      <WhatIf why="Scenarios: alternatives to the base case" className="flex min-w-0 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-1" role="toolbar" aria-label="Scenarios">
-          <Chip id={TODAY} name="Today's plan" color={colorOf(TODAY)} on={selected === TODAY} compared onSelect={() => setSelected(TODAY)} />
+          <Chip id={TODAY} name="Base case" color={colorOf(TODAY)} on={selected === TODAY} compared onSelect={() => setSelected(TODAY)} />
           {file.scenarios.map((s) => (
             <Chip key={s.id} id={s.id} name={s.name} color={colorOf(s.id)} on={selected === s.id} compared={file.compare.includes(s.id)} onSelect={() => setSelected(s.id)} onCompare={() => toggleCompare(s.id)} />
           ))}
@@ -233,23 +232,20 @@ function Body({ fc, book, initial, buy, save }: { fc: ForecastData; book: Scenar
               </>
             ) : (
               <div className="px-3 py-2 text-[12px] text-fg-2">
-                <p className="font-semibold text-fg">Today&apos;s plan</p>
+                <p className="font-semibold text-fg">Base case</p>
                 <p className="mt-1 text-muted">
-                  The forecast as its drivers stand (set them on the{" "}
-                  <Link href="/forecast" className="text-accent hover:underline">
-                    Forecast
-                  </Link>{" "}
-                  page). Start a scenario above, or copy one, to change pay, children, housing or spending and see what moves.
+                  The plan the forecast runs on, and every page that looks ahead.{" "}
+                  <button type="button" className="text-accent hover:underline" onClick={onEditBase}>
+                    Edit it on the Forecast tab
+                  </button>
+                  . Start a scenario above (each begins as a copy of it) to change pay, children, housing or spending and see what moves.
                 </p>
                 <p className="mt-2 text-muted">
                   From {monthLabel(firstKey)}; FI {currentRun.fiYear ?? "not within 60 years"}.
                 </p>
               </div>
             )}
-            <details className="border-t border-line">
-              <summary className="cursor-pointer px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted hover:text-fg">Model choices</summary>
-              <ModelEditor model={file.model} onChange={(model) => setFile((f) => ({ ...f, model }))} run={currentRun} />
-            </details>
+            <p className="border-t border-line px-3 py-1.5 text-[11px] text-muted">Childcare, a child&apos;s other costs and rent are the base case&apos;s model choices (Forecast › Base case › Model choices), shared by every scenario.</p>
           </aside>
 
           <div className="flex min-w-0 flex-col gap-3">
@@ -273,7 +269,7 @@ function Chip({ name, color, on, compared, onSelect, onCompare }: { id: string; 
   return (
     <span className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[12px] ${on ? "border-accent bg-surface-2 text-fg" : "border-line text-fg-2 hover:border-line-strong"}`}>
       {onCompare ? (
-        <input type="checkbox" aria-label={`Compare ${name}`} title="Side by side with today's plan" checked={compared} onChange={onCompare} className="h-3 w-3" />
+        <input type="checkbox" aria-label={`Compare ${name}`} title="Side by side with the base case" checked={compared} onChange={onCompare} className="h-3 w-3" />
       ) : null}
       <span aria-hidden className="inline-block h-0.5 w-3" style={{ background: color }} />
       <button type="button" className="max-w-[14rem] truncate outline-none focus-visible:underline" onClick={onSelect} aria-pressed={on}>

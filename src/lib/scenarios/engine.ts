@@ -1,7 +1,9 @@
-import { SPAN_YEARS, type Forecast } from "../forecast/forecast.ts";
+import type { Forecast } from "../forecast/forecast.ts";
+import type { ScheduledBonus } from "../forecast/bonusSchedule.ts";
+import { SPAN_YEARS } from "../forecast/span.ts";
 import { fixedMonthlyPayment } from "../mortgage/prepayVsInvest.ts";
 import { payIncome, type OutlookSeeds, type ResolvedPerson } from "../profile/basePay.ts";
-import { grow, monthly, projectOutlook, retirementTax, type BonusPayment, type MonthAdjust, type OutlookMonth, type OutlookPlan, type OutlookYear } from "../profile/outlook.ts";
+import { grow, monthly, projectOutlook, retirementTax, type MonthAdjust, type OutlookMonth, type OutlookPlan, type OutlookYear } from "../profile/outlook.ts";
 import { computeReturn, type Dependent } from "../tax/computeReturn.ts";
 import type { TaxYearParams } from "../tax/params.ts";
 import type { CareBand, PersonChange, Scenario, ScenarioModel } from "./types.ts";
@@ -81,11 +83,21 @@ export type RunYear = {
   netWorth: number;
 };
 
+export type PersonYearPay = { year: number; salary: number; bonus: number };
+
 export type ScenarioRun = {
   /** The plan the outlook engine ran (looking SPAN_YEARS ahead). */
   plan: OutlookPlan;
   /** The outlook engine's own months (net worth there is liquid + illiquid). */
   outlook: OutlookMonth[];
+  /** The outlook engine's own years. */
+  outlookYears: OutlookYear[];
+  /** Every bonus, as the Bonuses tab lists them: the forecast's, changed by the scenario. */
+  schedule: ScheduledBonus[];
+  /** Each adult's pay by year: the base salary rate and the bonuses counted. */
+  pay: { personId: string; name: string; years: PersonYearPay[] }[];
+  /** The household's by year: every adult's salary rate and bonuses together. */
+  householdPay: Map<number, number>;
   months: RunMonth[];
   years: RunYear[];
   /** First year whose walk-away income (the FIRE rule) covers that year's spending. */
@@ -152,40 +164,53 @@ function taxOf(ctx: ScenarioContext, people: readonly ResolvedPerson[], c: TaxCo
   return total;
 }
 
-/** Each adult's scenario base pay for a full year at the rate in force in month `key`. */
-function annualPay(base: OutlookPlan, p: ResolvedPerson, c: PersonChange | undefined, year: number, key: string): number {
+/**
+ * Each adult's scenario base pay for a full year at the rate in force in month `key`. A year's
+ * typed salary (byYear) sets the rate from that January, and later untyped years raise from
+ * it, unless a new job starts after it.
+ */
+export function annualPay(base: OutlookPlan, p: Pick<ResolvedPerson, "salary">, c: PersonChange | undefined, year: number, key: string): number {
   const g = c?.raise ?? base.salaryGrowth;
-  let a = c?.jobChange && key >= c.jobChange.from ? grow(c.jobChange.salary, g, year - parts(c.jobChange.from).y) : grow(p.salary, g, year - base.start.year);
+  const typed = c?.byYear.filter((y) => y.salary != null && y.year <= year).at(-1);
+  const job = c?.jobChange && key >= c.jobChange.from ? c.jobChange : null;
+  let a = typed && (!job || parts(job.from).y <= typed.year) ? grow(typed.salary!, g, year - typed.year) : job ? grow(job.salary, g, year - parts(job.from).y) : grow(p.salary, g, year - base.start.year);
   if (c?.partTime && key >= c.partTime.from) a *= c.partTime.share;
   if (c?.stop && key >= c.stop.from) a = 0;
   return a;
 }
 
-/** The scenario's bonus payments: the forecast's schedule, scaled with pay and the bonus level, dropped once someone stops or leaves. */
-function scenarioBonuses(ctx: ScenarioContext, s: Scenario, base: OutlookPlan): BonusPayment[] {
+/**
+ * The scenario's bonuses: the forecast's schedule (each payment keeps its label and source),
+ * scaled with pay and the bonus level, set aside once someone stops or leaves, plus a new
+ * job's bonus, then each typed year's bonus (byYear): what that year pays all told, laid on
+ * the year's own payments in their months (or the usual bonus month when it has none).
+ * Uncounted entries stay listed with why, as on the Bonuses tab.
+ */
+export function scenarioSchedule(ctx: ScenarioContext, s: Scenario, base: OutlookPlan): ScheduledBonus[] {
   const f = ctx.forecast;
   const byId = new Map(s.people.map((c) => [c.personId, c]));
-  const out: BonusPayment[] = [];
+  let out: ScheduledBonus[] = [];
+  const aside = (b: ScheduledBonus, why: string) => out.push({ ...b, counted: false, why });
   for (const b of f.schedule) {
-    if (!b.counted) continue;
     const c = byId.get(b.personId);
     const p = f.pay.people.find((x) => x.personId === b.personId);
-    if (!c || !p) {
-      out.push({ key: b.key, gross: b.gross });
-      continue;
-    }
-    if (b.source === "PAID") out.push({ key: b.key, gross: b.gross });
-    else if (c.stop && b.key >= c.stop.from) continue;
+    if (!b.counted || !c || !p || b.source === "PAID") out.push(b);
+    else if (c.stop && b.key >= c.stop.from) aside(b, "after they stop working, in this plan");
     else if (b.source === "ESTIMATE") {
       // A new job with its own bonus share gets its own payments (below).
-      if (c.jobChange && b.key >= c.jobChange.from && c.jobChange.bonusPct != null) continue;
+      if (c.jobChange && b.key >= c.jobChange.from && c.jobChange.bonusPct != null) {
+        aside(b, "the new job's bonus replaces it, in this plan");
+        continue;
+      }
       const y = parts(b.key).y;
       const before = grow(p.salary, base.salaryGrowth, y - base.start.year);
       const ratio = before > 0 ? annualPay(base, p, c, y, b.key) / before : 1;
       const gross = Math.round(b.gross * c.bonusLevel * ratio);
-      if (gross > 0) out.push({ key: b.key, gross });
-    } else if (!(c.jobChange && b.key >= c.jobChange.from)) out.push({ key: b.key, gross: b.gross });
+      if (gross > 0) out.push(gross === b.gross ? b : { ...b, gross });
+      else aside(b, "no bonus at this plan's level");
+    } else if (!(c.jobChange && b.key >= c.jobChange.from)) out.push(b);
     // A letter's payments after a job change are forfeited (left the employer).
+    else aside(b, "forfeited: left the employer, in this plan");
   }
   // A new job's bonus: its share of the year's pay, in the person's bonus month, from the first full year there.
   const horizon = base.start.year + SPAN_YEARS;
@@ -196,10 +221,38 @@ function scenarioBonuses(ctx: ScenarioContext, s: Scenario, base: OutlookPlan): 
       const key = keyOf(y, p.bonusMonth);
       if (c.stop && key >= c.stop.from) break;
       const gross = Math.round(annualPay(base, p, c, y - 1, keyOf(y - 1, 12)) * c.jobChange.bonusPct * c.bonusLevel);
-      if (gross > 0) out.push({ key, gross });
+      if (gross > 0) out.push({ key, personId: p.personId, personName: p.name, source: "ESTIMATE", gross, counted: true, label: `${y - 1} award at the new job (estimate)`, awardYear: y - 1 });
     }
   }
-  return out.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  // Each typed year: the year's bonuses come to what's typed. Stubs already paid count toward
+  // it; the rest is laid on the year's other payments pro rata (deferred-plan shares excepted).
+  for (const c of s.people) {
+    const p = f.pay.people.find((x) => x.personId === c.personId);
+    if (!p) continue;
+    for (const t of c.byYear) {
+      if (t.bonus == null) continue;
+      const mine = (b: ScheduledBonus) => b.personId === c.personId && b.key.startsWith(`${t.year}-`);
+      const paid = out.filter((b) => mine(b) && b.counted && b.source === "PAID").reduce((a, b) => a + b.gross, 0);
+      const open = out.filter((b) => mine(b) && b.source !== "PAID" && !(b.why ?? "").includes("deferred comp") && b.key > f.startKey && !(c.stop && b.key >= c.stop.from));
+      out = out.filter((b) => !open.includes(b));
+      const target = Math.max(0, t.bonus - paid);
+      if (target <= 0) continue;
+      const total = open.reduce((a, b) => a + b.gross, 0);
+      if (total > 0) {
+        const shares = spread(target, open.map((b) => b.gross));
+        open.forEach((b, i) => {
+          const { why: _why, ...rest } = b;
+          void _why;
+          if (shares[i]! > 0) out.push({ ...rest, gross: shares[i]!, counted: true, label: `${b.label} · ${t.year} as typed` });
+        });
+      } else {
+        const usual = keyOf(t.year, p.bonusMonth);
+        const key = usual > f.startKey ? usual : t.year === parts(f.startKey).y && parts(f.startKey).m < 12 ? nextKey(f.startKey) : null;
+        if (key && !(c.stop && key >= c.stop.from)) out.push({ key, personId: p.personId, personName: p.name, source: "ESTIMATE", gross: target, counted: true, label: `${t.year} bonus as typed` });
+      }
+    }
+  }
+  return out.sort((a, b) => a.key.localeCompare(b.key) || a.personName.localeCompare(b.personName));
 }
 
 /** Splits a year's whole-cent amount over its twelve months by weight (evenly when no month has any), adding back up exactly. */
@@ -221,7 +274,7 @@ export function spread(total: number, weights: readonly number[]): number[] {
 /** The month the scenario's first dated change takes effect. */
 export function firstChangeOf(s: Scenario, startKey: string): string | null {
   const dates = [
-    ...s.people.flatMap((c) => [c.jobChange?.from, c.partTime?.from, c.stop?.from, c.raise != null || c.bonusLevel !== 1 ? "" : undefined]),
+    ...s.people.flatMap((c) => [c.jobChange?.from, c.partTime?.from, c.stop?.from, c.raise != null || c.bonusLevel !== 1 ? "" : undefined, ...c.byYear.map((y) => keyOf(y.year, 1))]),
     ...s.children.added.map((c) => c.born),
     s.housing.buy?.at,
     s.housing.rentGrowth != null ? "" : undefined,
@@ -419,7 +472,8 @@ export function runScenario(ctx: ScenarioContext, s: Scenario): ScenarioRun {
     bonus: null,
     ...(Object.keys(adjust).length ? { adjust } : {}),
   };
-  const payments = scenarioBonuses(ctx, s, base);
+  const schedule = scenarioSchedule(ctx, s, base);
+  const payments = schedule.filter((b) => b.counted).map((b) => ({ key: b.key, gross: b.gross }));
   if (payments.length) {
     const keepRate = base.bonus?.keepRate ?? (f.pay.bonus.keepRate > 0 ? f.pay.bonus.keepRate : base.takeHomeRate);
     plan.bonus = { payments, keepRate, savedShare: base.bonus?.savedShare ?? f.assumptions.bonus.savedShare };
@@ -453,9 +507,27 @@ export function runScenario(ctx: ScenarioContext, s: Scenario): ScenarioRun {
     return { year: y.year, months: y.months, gross: sum("gross"), tax: sum("tax"), takeHome: sum("takeHome"), spending: sum("spending"), saved: sum("saved"), liquid: y.liquid, illiquid: y.illiquid, equity: last.equity, netWorth: last.netWorth };
   });
 
+  // Each adult's year: the base salary rate in force from January (from the start month in the first year) and the bonuses counted in it.
+  const pay = people.map((p) => {
+    const c = changes.get(p.personId);
+    const out: PersonYearPay[] = [];
+    for (let year = startYear; year <= horizon; year++) {
+      const at = year === startYear ? keyOf(year, Math.min(12, firstMonth)) : keyOf(year, 1);
+      const bonus = schedule.filter((b) => b.counted && b.personId === p.personId && b.key.startsWith(`${year}-`)).reduce((t, b) => t + b.gross, 0);
+      out.push({ year, salary: Math.round(annualPay(base, p, c, year, at)), bonus });
+    }
+    return { personId: p.personId, name: p.name, years: out };
+  });
+  const householdPay = new Map<number, number>();
+  for (const x of pay) for (const y of x.years) householdPay.set(y.year, (householdPay.get(y.year) ?? 0) + y.salary + y.bonus);
+
   return {
     plan,
     outlook,
+    outlookYears: oy,
+    schedule,
+    pay,
+    householdPay,
     months,
     years,
     fiYear: fiYearOf(plan, oy),

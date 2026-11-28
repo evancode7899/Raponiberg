@@ -5,6 +5,7 @@ import { chartChrome, useChartPalette } from "@/components/shell/chartPalette";
 import { axisUsd, formatUsd, NA } from "@/lib/formatMoney";
 import { averageOf, type ProofRef } from "@/components/ui/proof/context";
 import { noFigure } from "@/lib/book/proof/clearance";
+import { niceAxis } from "@/lib/chartSeries";
 
 /** A month-end's net worth as Net worth proves it (its How it was built balances). */
 const monthEnd = (end: string, cents: number): ProofRef => ({ descriptor: { report: "net-worth", metric: "balance", date: end }, shownCents: cents });
@@ -40,13 +41,15 @@ export function NetWorthLine({ series, events, range, average }: { series: { end
   for (const e of events) said.set(e.label, [...(said.get(e.label) ?? []), e.text]);
   const flags = rows.filter((r) => r.value != null && said.has(r.label));
   const high = rows.filter((r) => r.value != null).sort((a, b) => b.value! - a.value!)[0];
+  // The axis spans the months shown (and the average when drawn), on round ticks: never Recharts' auto, which could sit far below the worst month.
+  const axis = niceAxis(rows.flatMap((r) => [r.value, average ? r.avg : null]), 6);
   return (
     <div className="absolute inset-0 p-1">
       <RechartsResponsive tableTitle="Net worth by month-end" cellProof={pointProof}>
         <ComposedChart data={rows} {...SYNC} margin={{ top: 14, right: 14, left: 0, bottom: 0 }}>
           <CartesianGrid {...ui.grid} />
           <XAxis dataKey="label" {...ui.xAxis} minTickGap={36} height={20} />
-          <YAxis {...ui.yAxis} width={54} tickFormatter={axisUsd} domain={["auto", "auto"]} />
+          <YAxis {...ui.yAxis} width={54} tickFormatter={axisUsd} domain={axis?.domain ?? ["auto", "auto"]} ticks={axis?.ticks} />
           <Tooltip {...ui.tooltip} cursor={{ stroke: p.axis, strokeDasharray: "3 3" }} labelFormatter={(l) => (said.has(String(l)) ? `${l} · ${said.get(String(l))!.join(" · ")}` : String(l))} formatter={(v, name) => [formatUsd(Math.round(Number(v))), name === "avg" ? "3-month average" : "Net worth"]} />
           <Area type="linear" dataKey="value" stroke={p.series[0]} strokeWidth={1.75} fill={p.series[0]} fillOpacity={0.12} isAnimationActive={false} activeDot={{ r: 3 }} />
           {average && <Line type="linear" dataKey="avg" stroke={p.series[1]} strokeDasharray="4 3" dot={false} isAnimationActive={false} />}

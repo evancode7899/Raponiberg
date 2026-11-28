@@ -4,7 +4,7 @@ import { BlockedNote, BlockedValue } from "@/components/ledger/Blocked";
 import { Said } from "@/components/ui/proof/Said";
 import { NA } from "@/lib/formatMoney";
 import { Card } from "@/components/ledger/LedgerBits";
-import { Badge, Segmented, StatCell, StatGrid } from "@/components/ui/kit";
+import { Segmented, StatCell, StatGrid } from "@/components/ui/kit";
 import type { ProofRef, ProofTarget } from "@/components/ui/proof/context";
 import type { AnnualBridgeLine, AnnualCashLine, AnnualDescriptor, AnnualNetWorthLine } from "@/lib/book/proof/annualProof";
 import type { PayLine } from "@/lib/book/proof/payProof";
@@ -350,7 +350,6 @@ function statementRows(r: AnnualProfileReport, cols: Col[], mode: "amounts" | "c
                 v: q[what],
                 proof: payP(y, q, line, q[what]),
                 title: [what === "salary" ? q.employers.join(" + ") : "", q.from ? `Paid from the ${q.from} merge` : "", ...q.partial].filter(Boolean).join("\n") || undefined,
-                after: q.partial.length ? <Badge tone="warn">partial</Badge> : undefined,
               };
             }),
         });

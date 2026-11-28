@@ -674,12 +674,13 @@ function savedParts(x: CellCtx): ChainLine[] {
 }
 
 /** An annual amount's share for month `m`: Jan–m less Jan–(m−1), each to the cent (the engine's whole-cent split). */
-function monthShare(annual: number, m: number, word: string, total: number): { block: ProofBlock; sum: number } {
+/** A month's twelfth of a year's figure, to the cent (on the drivers: a base case's change to the month is its own line, withPlan). */
+function monthShare(annual: number, m: number, word: string): { block: ProofBlock; sum: number } {
   const to = Math.round((annual * m) / 12);
   const before = Math.round((annual * (m - 1)) / 12);
   const lines: ChainLine[] = [{ label: `${word}, Jan${m > 1 ? `–${MON[m - 1]}` : ""}: the year × ${m} ÷ 12, to the cent`, value: { cents: to }, source: "derived" }];
   if (m > 1) lines.push({ op: "−", label: `${word}, Jan${m > 2 ? `–${MON[m - 2]}` : ""}: the year × ${m - 1} ÷ 12`, value: { cents: before }, source: "derived" });
-  lines.push({ op: "=", label: `${word}, ${MON[m - 1]}`, value: { cents: total }, source: "derived" });
+  lines.push({ op: "=", label: `${word}, ${MON[m - 1]}`, value: { cents: to - before }, source: "derived" });
   return { block: { kind: "chain", title: `${MON[m - 1]}'s twelfth`, lines, note: "Each month takes its twelfth to the cent, so the twelve add back up to the year exactly." }, sum: to - before };
 }
 
@@ -746,6 +747,22 @@ function projectedMonth(x: CellCtx, m: OutlookMonth): Built {
     };
   };
 
+  // The base case (Forecast › Plan) changes some months on top of the drivers: its line, and the sum with it.
+  const adj = pl.adjust?.[m.key];
+  const withPlan = (onDrivers: number, delta: number | undefined, what: string): number => {
+    if (!delta) return onDrivers;
+    blocks.push({
+      kind: "chain",
+      title: `${what} with the base case`,
+      lines: [
+        { label: `${what} on the drivers`, value: { cents: onDrivers }, source: "derived" },
+        { op: delta < 0 ? "−" : "+", label: "The base case's change this month", value: { cents: Math.abs(delta) }, source: "assumption", note: "From the base case on Forecast: pay by year, children, a partner stopping work, a home, one-offs. Its tax change is the tax engine's on the changed pay, dependents, childcare and mortgage." },
+        { op: "=", label: what, value: { cents: onDrivers + delta }, source: "derived" },
+      ],
+    });
+    return onDrivers + delta;
+  };
+
   switch (line) {
     case "salary": {
       const people: ChainLine[] = pay.people.map((p, k) => ({
@@ -757,9 +774,9 @@ function projectedMonth(x: CellCtx, m: OutlookMonth): Built {
         link: seedLink(`${p.name}'s pay`, { report: "forecast", figure: "seed", which: "pay", personId: p.personId, paycheck: p.basis }),
       }));
       blocks.push(grown(people, { label: "Household base salary at the start", cents: pl.salary }, i, pl.salaryGrowth, "raise", m.year, salaryY, `Base salary in ${m.year}`));
-      const s = monthShare(salaryY, m.month, "Base salary", figure);
+      const s = monthShare(salaryY, m.month, "Base salary");
       blocks.push(s.block);
-      parts = s.sum;
+      parts = withPlan(s.sum, adj?.salary, "Base salary");
       break;
     }
     case "employer": {
@@ -770,9 +787,9 @@ function projectedMonth(x: CellCtx, m: OutlookMonth): Built {
         link: seedLink("Employer money, from the stubs", { report: "forecast", figure: "seed", which: "employer", paycheck }),
       };
       blocks.push(grown([start], null, i, pl.salaryGrowth, "raise", m.year, pl.employerMatch * scale, `Employer money in ${m.year}`, "It rides on base salary, so it grows with the raise."));
-      const s = monthShare(pl.employerMatch * scale, m.month, "Employer money", figure);
+      const s = monthShare(pl.employerMatch * scale, m.month, "Employer money");
       blocks.push(s.block);
-      parts = s.sum;
+      parts = withPlan(s.sum, adj?.employerMatch, "Employer money");
       break;
     }
     case "living": {
@@ -785,9 +802,9 @@ function projectedMonth(x: CellCtx, m: OutlookMonth): Built {
         ...(seed ? { link: seedLink(`Living cost · ${seed.label}`, { report: "forecast", figure: "seed", which: "living", basis: x.a.livingBasis }) } : {}),
       };
       blocks.push(grown([start], null, i, pl.livingGrowth, "living growth", m.year, livingY, `Living cost in ${m.year}`));
-      const s = monthShare(livingY, m.month, "Living cost", figure);
+      const s = monthShare(livingY, m.month, "Living cost");
       blocks.push(s.block);
-      parts = s.sum;
+      parts = withPlan(s.sum, adj?.living, "Living cost");
       break;
     }
     case "bonus": {
@@ -854,10 +871,10 @@ function projectedMonth(x: CellCtx, m: OutlookMonth): Built {
           "Base pay after tax",
         ),
       );
-      const share = monthShare(salaryY * pl.takeHomeRate, m.month, "Take-home", m.takeHome);
+      const share = monthShare(salaryY * pl.takeHomeRate, m.month, "Take-home");
       blocks.push(share.block);
       parts = s.sum;
-      if (share.sum !== m.takeHome) parts = Number.NaN;
+      if (withPlan(share.sum, adj?.takeHome, "Take-home") !== m.takeHome) parts = Number.NaN;
       break;
     }
     case "bonusSpent": {
@@ -875,6 +892,7 @@ function projectedMonth(x: CellCtx, m: OutlookMonth): Built {
     case "oneOffs": {
       const planned = pl.plannedExpenses.filter((e) => e.year === m.year && (e.month ?? 6) === m.month);
       const lines: ChainLine[] = planned.map((e, k) => ({ op: k ? ("+" as const) : undefined, label: e.label || "Planned one-off", value: { cents: e.amount }, source: "assumption" as const, note: e.month ? undefined : "No month set: June." }));
+      if (adj?.planned) lines.push({ op: lines.length ? "+" : undefined, label: "The base case's one-offs (a home's down payment and closing, one-offs it lists)", value: { cents: adj.planned }, source: "assumption" });
       if (!lines.length) lines.push({ label: "No one-off planned this month", value: { cents: 0 }, source: "derived" });
       const s = sumChain(`One-offs planned for ${word}`, lines, { label: "One-offs", cents: figure }, "Planned on Annual › One-off expenses.");
       blocks.push(s.block);
@@ -906,7 +924,7 @@ function projectedMonth(x: CellCtx, m: OutlookMonth): Built {
       );
       blocks.push(s.block);
       parts = s.sum;
-      if (Math.min(m.takeHome, split) !== m.deferrals) parts = Number.NaN;
+      if ((adj ? Math.max(0, Math.min(m.takeHome, split + (adj.deferrals ?? 0))) : Math.min(m.takeHome, split)) !== m.deferrals) parts = Number.NaN;
       break;
     }
     case "toLiquid": {

@@ -1,4 +1,8 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import { writeForecastPlan } from "../../scenarios/store";
+import { emptyScenario, personChange } from "../../scenarios/types";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Lane } from "../../classifier/taxonomy";
 import { NO_HOUSEHOLD } from "../../household/patterns";
@@ -23,6 +27,9 @@ import type { ChainLine } from "./types";
 // Jan 2025 – Mar 2026. Every name and amount is made up.
 
 process.env.BONUS_AWARDS_FILE = path.join(__dirname, "no-such-bonus-awards.json");
+// Never the owner's base case or scenarios (data/ is real in the main checkout): the drivers alone unless a test says otherwise.
+process.env.FORECAST_PLAN_FILE = path.join(__dirname, "no-such-forecast-plan.json");
+process.env.SCENARIOS_FILE = path.join(__dirname, "no-such-scenarios.json");
 
 const TODAY = "2026-04-20";
 const EDGE = "2026-03-31";
@@ -512,4 +519,49 @@ describe("forecast ledger cells", () => {
     const p = await buildProof(ctx(), { report: "forecast", figure: "month", month: "2027-02", through: "2027-05", line: "saved" });
     expect(p).toMatchObject({ withheld: true, figure: { text: "—" } });
   });
+});
+
+describe("forecast ledger cells on a base case", () => {
+  const book = makeBook();
+  const LINES = Object.keys(LEDGER_LINES) as LedgerLine[];
+  const descOf = (p: Period, line: LedgerLine) => parseForecastDescriptor({ report: "forecast", figure: "month", month: p.from, through: p.through.slice(0, 7), line }) as ForecastDescriptor;
+
+  it("proves every projected cell with the base case's changes as their own lines", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "plan-"));
+    const before = process.env.FORECAST_PLAN_FILE;
+    process.env.FORECAST_PLAN_FILE = path.join(dir, "forecast-plan.json");
+    try {
+      // A made-up plan: Pat's pay typed for 2027, a child in March 2027, a one-off in 2027.
+      const base = { ...emptyScenario("base", "Base case"), people: [{ ...personChange("pat"), byYear: [{ year: 2027, salary: 150_000_00, bonus: 9_000_00 }] }] };
+      base.children.added.push({ id: "c", label: "Baby", born: "2027-03" });
+      base.spending.oneOffs.push({ id: "o", label: "Crib", amount: 1_500_00, at: "2027-02" });
+      writeForecastPlan({ version: 1, base });
+      const c = { book, db: fakeDb(settings()) };
+      const data = await loadForecastData(c.db, book);
+      const f = buildForecast(forecastInputs(data)!, data.profile.settings.outlook);
+      expect(f.basePlan).not.toBeNull();
+      expect(f.plan.adjust).toBeTruthy();
+      const r = data.profile;
+      const cols = [...yearPeriods(f, r, { actualYears: 0, throughYear: r.currentYear + 3 }), ...monthPeriods(f, r, 2027)].filter((p) => p.kind !== "ACTUAL");
+      let cells = 0;
+      let planned = 0;
+      for (const p of cols)
+        for (const line of LINES) {
+          const v = ledgerValue(p.flows, line);
+          if (v == null) continue;
+          const q = await buildProof(c, descOf(p, line));
+          const label = `${p.id} ${line}`;
+          expect(q.figure, label).toEqual({ cents: v });
+          expect(q.selfCheck, label).toMatchObject({ ok: true, deltaCents: 0 });
+          for (const ch of chains(q)) expect(reAdds(ch.lines), `${label} ${ch.title}`).toEqual([]);
+          if (chains(q).some((ch) => ch.title.endsWith("with the base case"))) planned++;
+          cells++;
+        }
+      expect(cells).toBeGreaterThan(100);
+      expect(planned).toBeGreaterThan(0);
+    } finally {
+      process.env.FORECAST_PLAN_FILE = before;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

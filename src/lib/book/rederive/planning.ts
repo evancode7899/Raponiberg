@@ -31,7 +31,7 @@ const TYPED = { none: "A rate typed on the FIRE page or the forecast's drivers: 
 const PROVEN = { none: "A proven year as the annual statement shows it: the Annual page's own proof re-adds it from the statements." };
 
 /** A long-term table cell (FIRE › Plan). `nwAt` is a proven Dec 31 from the ledger's balances, account by account, plus the money the annual statement counts in transit between the household's accounts. */
-export function rederivePlanCell(t: LongTermTable, full: Outlook, row: string, col: string, value: ProofValue, o: { birthYear: number | null; nwAt: (iso: string) => number }): Rederivation {
+export function rederivePlanCell(t: LongTermTable, full: Outlook, row: string, col: string, value: ProofValue, o: { birthYear: number | null; nwAt: (iso: string) => number; planAdjust?: (year: number, field: "salary" | "living") => number }): Rederivation {
   const j = t.columns.findIndex((c) => c.id === col);
   const cell = (id: string, k: number) => {
     const r = t.rows.find((x) => x.kind === "row" && x.id === id);
@@ -112,8 +112,14 @@ export function rederivePlanCell(t: LongTermTable, full: Outlook, row: string, c
       const before = full.years.find((x) => x.year === year - 1);
       const grow = ratio(cell(row === "salary" ? "raise" : "living-growth", j));
       const last = cents(cell(row, j - 1));
-      if (y?.months === 12 && before?.months === 12 && grow != null && last != null && (row === "living" || (y.working && before.working)))
-        return routes([centsRoute("last year's grown at the year's rate", value, Math.round(last * (1 + grow)), `${last / 100} × (1 + ${grow})`, 12)])!;
+      // The base case's own changes (a child's care, a home's cost, a typed year's pay) don't grow with the rate: last year's come out first and this year's go back in.
+      const sign = row === "living" ? -1 : 1;
+      const adj = (yr: number) => o.planAdjust?.(yr, row) ?? 0;
+      if (y?.months === 12 && before?.months === 12 && grow != null && last != null && (row === "living" || (y.working && before.working))) {
+        const onDrivers = last - sign * adj(year - 1);
+        const plus = adj(year) ? ` + the base case's ${(sign * adj(year)) / 100}` : "";
+        return routes([centsRoute("last year's grown at the year's rate", value, Math.round(onDrivers * (1 + grow) + sign * adj(year)), `${onDrivers / 100} × (1 + ${grow})${plus}`, 12)])!;
+      }
       return isPlan || isYtd ? MODEL : PROVEN;
     }
     default:

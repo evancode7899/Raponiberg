@@ -7,6 +7,7 @@ import { buildNetWorth, type NetWorthPeriodWithBlockers } from "../book/reports/
 import { latestProvenMonthEnd } from "../book/reports/spending.ts";
 import { addDays, endOfMonth, startOfMonth } from "../dates/isoDate.ts";
 import { isLiquid, liquidCents, savingsRate } from "../book/definitions.ts";
+import { inTransitCents } from "../profile/buildAnnualProfile.ts";
 
 
 /** First day of the month `n` months before the month containing `iso`. */
@@ -35,13 +36,15 @@ export function buildHomeSummary(book: Book) {
   const known = nwBlockers.length === 0;
   const closingAt = (i: number) => periods.at(i) ?? null;
   const balance = (extra: { accountIds?: string[]; side?: "assets" | "debts" } = {}): ProofDescriptor => ({ report: "net-worth", metric: "balance", date: asOf, ...extra });
-  // A change needs both ends proven.
+  // A change needs both ends proven. Money mid-move between the household's own accounts at
+  // either end (a 401(k) rollover between statements) counts as still the household's, as on
+  // Annual, so a transfer in flight on Dec 31 doesn't inflate the year's change.
   const change = (p: (typeof periods)[number] | null) => {
     if (!p || !known) return { cents: null, blockers: nwBlockers };
     const b = refs(netWorthBlockers(book, addDays(p.end, 1), asOf));
     if (b.length) return { cents: null, blockers: b };
-    const proof: ProofDescriptor = { report: "net-worth", metric: "change", granularity: "month", start: addDays(p.end, 1), end: asOf };
-    return { cents: nw.current.totalCents - p.household.closingCents, blockers: b, proof };
+    const proof: ProofDescriptor = { report: "net-worth", metric: "change", granularity: "month", start: addDays(p.end, 1), end: asOf, transit: true };
+    return { cents: nw.current.totalCents + inTransitCents(book, asOf) - (p.household.closingCents + inTransitCents(book, p.end)), blockers: b, proof };
   };
   const yearEnd = periods.find((p) => p.end === `${Number(asOf.slice(0, 4)) - 1}-12-31`) ?? null;
 
