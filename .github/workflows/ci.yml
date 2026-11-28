@@ -175,8 +175,23 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Set up (empty database, no shortcut)
         run: npm run setup -- --no-shortcuts
+      # Turbopack's own build cache (on by default, in .next/cache: what a local npm run build
+      # keeps between builds too), from the newest run on these packages. It only saves work:
+      # Turbopack rebuilds whatever changed, so the build is the one a cold cache makes.
+      - name: Turbopack's build cache
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: .next/cache
+          key: next-build-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: next-build-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
       - name: Build
         run: npm run build
+      # One shard keeps this build's cache for the next run (the others would only race to save the same).
+      - uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        if: matrix.shard == 1
+        with:
+          path: .next/cache
+          key: next-build-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
       - name: The shared demo
         uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         with:
@@ -210,6 +225,12 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Set up (empty database, no shortcut)
         run: npm run setup -- --no-shortcuts
+      - name: Turbopack's build cache
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: .next/cache
+          key: next-build-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: next-build-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
       - name: Build
         run: npm run build
       - name: The shared demo
