@@ -213,6 +213,28 @@ describe("home summary proofs", () => {
     }
   });
 
+  it("counts a transfer in flight on Dec 31 as still the household's, so YTD isn't inflated by it", async () => {
+    const plain = buildHomeSummary(makeBook());
+    const book = makeBook();
+    // A made-up rollover: $1,500 left the 401(k) on Dec 22 and landed in the brokerage on Jan 6.
+    (book as { matches: unknown[] }).matches = [
+      {
+        id: "m-roll",
+        legs: [
+          { transactionId: "x-out", accountId: "ret", date: "2025-12-22", amountCents: -150_000 },
+          { transactionId: "x-in", accountId: "brk", date: "2026-01-06", amountCents: 150_000 },
+        ],
+      },
+    ];
+    const s = buildHomeSummary(book);
+    expect(s.netWorth.change.ytd.cents).toBe(plain.netWorth.change.ytd.cents! - 150_000);
+    // A month-end that wasn't mid-move moves nothing.
+    expect(s.netWorth.change.year.cents).toBe(plain.netWorth.change.year.cents);
+    const p = await buildProof(ctx(book), s.netWorth.change.ytd.proof!);
+    expect(cents(p)).toBe(s.netWorth.change.ytd.cents);
+    expect(p.selfCheck?.ok).toBe(true);
+  });
+
   it("splits the twelve-month change into saving, markets and the rest", async () => {
     const book = makeBook();
     const s = buildHomeSummary(book);

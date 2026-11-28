@@ -121,6 +121,9 @@ export function RechartsResponsive({
   // make a scrollbar appear, which narrows the page, which resized the chart, which moved the
   // tooltip, which could hide the scrollbar again: a loop that made charts jump on hover.
   // Holding the box's size for the hover breaks it; the chart re-measures once the pointer leaves.
+  // The box also clips what pokes past it (overflow: clip, which makes no scroll area): charts
+  // that share a crosshair (the Dashboard's) draw their tooltips while another chart is the one
+  // hovered, so only clipping keeps an unhovered chart's tooltip from growing its panel.
   const hold = () => {
     const el = box.current;
     if (!el) return;
@@ -135,7 +138,7 @@ export function RechartsResponsive({
     el.style.height = "";
   };
   return (
-    <div ref={box} onPointerEnter={hold} onPointerLeave={release} className="group/chart relative h-full w-full">
+    <div ref={box} onPointerEnter={hold} onPointerLeave={release} className="group/chart relative h-full w-full overflow-clip">
       <ResponsiveContainer width="100%" height="100%" debounce={debounce} initialDimension={INITIAL_DIMENSION} {...rest}>
         {children}
       </ResponsiveContainer>

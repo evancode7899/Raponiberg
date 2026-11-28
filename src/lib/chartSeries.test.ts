@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { chartTable, lastIndexWith, spreadLabels, withCompare, zoomWindow } from "./chartSeries";
+import { chartTable, lastIndexWith, niceAxis, spreadLabels, withCompare, zoomWindow } from "./chartSeries";
 
 describe("the shared chart pieces", () => {
   it("lays the same time before beside each point, null where history is short", () => {
@@ -46,5 +46,24 @@ describe("chart colors", () => {
       const slot = (i: number) => new RegExp(`--chart-series-${i}: (#[0-9a-f]{6})`).exec(block)![1]!;
       expect(ratio(slot(1), slot(2)), theme).toBeGreaterThanOrEqual(1.5);
     }
+  });
+});
+
+describe("niceAxis", () => {
+  it("draws an axis tight around the values, on round ticks", () => {
+    const a = niceAxis([-164_000, 120_000, 610_000])!;
+    expect(a.domain[0]).toBeGreaterThanOrEqual(-250_000);
+    expect(a.domain[0]).toBeLessThanOrEqual(-164_000);
+    expect(a.domain[1]).toBeGreaterThanOrEqual(610_000);
+    expect(a.ticks).toContain(0);
+    expect(a.ticks.length).toBeLessThanOrEqual(5);
+    expect(niceAxis([1_200, 1_850])).toEqual({ domain: [1_200, 2_000], ticks: [1_200, 1_400, 1_600, 1_800, 2_000] });
+  });
+
+  it("pads a flat line and skips missing points", () => {
+    const a = niceAxis([null, 500, 500, undefined])!;
+    expect(a.domain[0]).toBeLessThan(500);
+    expect(a.domain[1]).toBeGreaterThan(500);
+    expect(niceAxis([null])).toBeNull();
   });
 });
