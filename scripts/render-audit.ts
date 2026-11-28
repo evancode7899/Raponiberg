@@ -293,7 +293,8 @@ async function run(): Promise<Drawn> {
               busy--;
             }
             fresh.push(r);
-            line(unit, r);
+            line(unit, r, r.diag && !REDACT ? `
+   ${r.diag}` : "");
           }
         } finally {
           await w?.context.close().catch(() => {});

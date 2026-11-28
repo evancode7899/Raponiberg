@@ -26,7 +26,7 @@ export type RawView = {
 /** A request a unit's page made, as needed to ask it again: path and query, method, the headers the answer can turn on, and a POST's body. */
 export type Asked = { method: string; url: string; headers: Record<string, string>; body?: string };
 /** What a unit drew; a page's own unit (part 0) also lists the page's tabs. `draws` counts every look, `repeats` those that drew nothing new. */
-export type UnitRun = Unit & { views: RawView[]; ms: number; skipped?: string; tabs?: Unit[]; draws: number; repeats: number; drawers: number; settleMs?: number; collectMs?: number; rereads?: number; rereadMs?: number; drillWaits?: number; drillWaitMs?: number; asked?: Asked[] };
+export type UnitRun = Unit & { views: RawView[]; ms: number; skipped?: string; tabs?: Unit[]; draws: number; repeats: number; drawers: number; settleMs?: number; collectMs?: number; rereads?: number; rereadMs?: number; drillWaits?: number; drillWaitMs?: number; asked?: Asked[]; diag?: string };
 
 export const unitName = (u: Unit) => `${u.tab ? `${u.route} › ${u.tab.label}` : u.route}${u.part && u.part.n > 1 ? ` [${u.part.i + 1}/${u.part.n}]` : ""}`;
 /** A tab's identity across runs and shards: its page, tab id and the tab's label (parts share it). */
@@ -198,6 +198,9 @@ export type Worker = {
   visited: Set<string>;
   /** Writes the audit refused this unit (a saved input): the page may say it couldn't save, which is the audit's doing. */
   refused: { n: number };
+  /** The unit's reads as they answered (or failed), and when: kept for the diagnostic of a view that draws nothing cleared. */
+  reads: string[];
+  started: number;
 };
 
 /** A worker's context: the demo's day, the lock screen passed, every row drawn, writes refused, and the quiet probe. */
@@ -224,7 +227,7 @@ export async function openWorker(browser: Browser, cfg: DriveConfig): Promise<Wo
   });
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
-  const w: Worker = { context, page, errors: [], net: { inflight: 0, last: Date.now() }, asked: null, visited: new Set(), refused };
+  const w: Worker = { context, page, errors: [], net: { inflight: 0, last: Date.now() }, asked: null, visited: new Set(), refused, reads: [], started: Date.now() };
   const origin = new URL(cfg.base).origin;
   page.on("request", (q: Request) => {
     w.net.inflight++;
@@ -253,10 +256,12 @@ export async function openWorker(browser: Browser, cfg: DriveConfig): Promise<Wo
   };
   page.on("response", (r) => {
     const what = read(r.request());
+    if (what) w.reads.push(`${what} ${r.status()} @${Date.now() - w.started}ms`);
     if (what && r.status() >= 400) w.errors.push(`${what} answered ${r.status()}`);
   });
   page.on("requestfailed", (q) => {
     const what = read(q);
+    if (what) w.reads.push(`${what} ${q.failure()?.errorText} @${Date.now() - w.started}ms`);
     // Aborted is the browser dropping a read the page no longer needs (it moved on), not a failure.
     if (what && q.failure()?.errorText !== "net::ERR_ABORTED") w.errors.push(`${what} failed: ${q.failure()?.errorText}`);
   });
@@ -279,6 +284,8 @@ async function reset(w: Worker, cfg: DriveConfig) {
   });
   w.errors.length = 0;
   w.refused.n = 0;
+  w.reads = [];
+  w.started = Date.now();
 }
 
 /** Waits until the view's data has loaded and nothing changes: no request in flight, no figure verifying, nothing redrawn for quietMs. */
@@ -328,6 +335,8 @@ export async function auditUnit(w: Worker, cfg: DriveConfig, unit: Unit, all: re
   const drawerFamilies = new Set<string>();
   // settleMs/collectMs: where a unit's looks spend their time (waiting for the page, reading it), in RENDER_AUDIT_JSON.
   const stats = { draws: 0, repeats: 0, drawers: 0, settleMs: 0, collectMs: 0, rereads: 0, rereadMs: 0, drillWaits: 0, drillWaitMs: 0 };
+  // The unit's first view with no cleared figure: what the page said and what its reads answered, for the line it prints.
+  let diag: string | undefined;
 
   const draw = async (name: string, scope?: string): Promise<RawView & { repeat: boolean }> => {
     const t0 = Date.now();
@@ -357,6 +366,10 @@ export async function auditUnit(w: Worker, cfg: DriveConfig, unit: Unit, all: re
     const sig = JSON.stringify([s.figures.map((f) => [f.key, f.clearance, f.text]), s.strays, s.whatIf]);
     const repeat = seen.has(sig) && !v.errors.length;
     seen.add(sig);
+    if (!views.length && !diag && !s.figures.some((f) => f.clearance === "cleared")) {
+      const text = await page.evaluate(() => (document.querySelector("#main") as HTMLElement | null)?.innerText ?? "").catch(() => "");
+      diag = `first view drew no cleared figure (${s.figures.length} figure(s): ${[...new Set(s.figures.map((f) => f.clearance))].join(", ") || "none"}) at ${page.url()}; it said: ${text.replace(/s+/g, " ").trim().slice(0, 240)}; reads: ${w.reads.join("; ") || "none"}`;
+    }
     stats.draws++;
     if (repeat) stats.repeats++;
     if (!repeat) views.push(v);
@@ -607,7 +620,7 @@ export async function auditUnit(w: Worker, cfg: DriveConfig, unit: Unit, all: re
   }
   const asked = inputs(w);
   w.asked = null;
-  return { ...unit, views, ms: Date.now() - t0, ...(!unit.tab && part.i === 0 ? { tabs } : {}), ...stats, asked };
+  return { ...unit, views, ms: Date.now() - t0, ...(!unit.tab && part.i === 0 ? { tabs } : {}), ...stats, asked, ...(diag ? { diag } : {}) };
 }
 
 /** What the unit's drawing came from: every request but a link's prefetch of a page it never went to (the router reads a prefetched page only on arriving there). */
