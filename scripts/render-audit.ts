@@ -61,8 +61,6 @@ const ONLY = process.env.RENDER_AUDIT_ONLY?.split(",").map((s) => s.trim()).filt
 const CONFIG: DriveConfig = {
   base,
   settleMs: 30_000,
-  // As long as the old sampler's gap (two looks 120 ms apart), but every change in between counts now.
-  quietMs: 120,
   today: process.env.APP_TODAY?.trim() || undefined,
   // RENDER_AUDIT_UNLOCK=1: the caller had the server check the lock-screen password (render-audit-real.ts), so each tab starts unlocked, as the lock screen leaves it.
   unlock: process.env.RENDER_AUDIT_UNLOCK === "1",
@@ -293,8 +291,9 @@ async function run(): Promise<Drawn> {
               busy--;
             }
             fresh.push(r);
-            line(unit, r, r.diag && !REDACT ? `
-   ${r.diag}` : "");
+            // Why a view drew nothing cleared, on a page the sweep clears figures for (a page that shows none, like Settings, says nothing).
+            const sweptHere = (route: string) => Object.keys(report.cleared).some((k) => k.includes(`"page":"${route.slice(1)}"`));
+            line(unit, r, r.diag && !REDACT && sweptHere(unit.route) ? `\n   ${r.diag}` : "");
           }
         } finally {
           await w?.context.close().catch(() => {});

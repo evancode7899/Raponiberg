@@ -1,11 +1,26 @@
-# Proves a fresh clone sets up, passes its tests and builds, the way a newcomer would run
-# it: no .env, no data, no backups. Windows, because the desktop launcher is Windows-only.
+# Two tiers, one workflow (the Release workflow gates on a passing "CI" run on main's commit).
+#
+# Every run, pull requests included: the fast checks, on Linux, side by side, each well under
+# half a minute. Secrets in the history, the LICENSE, lint, types, the whole unit-test suite
+# and the proof sweep of the demo. On a pull request, lint and types start from caches kept
+# by content (ESLint's per-file cache, TypeScript's incremental build info), which only skip
+# files nothing changed; everywhere else they run cold.
+#
+# The full checks: on every push to main (after a merge), nightly, by hand (Actions → CI →
+# Run workflow), and on a push to any ci-full/… branch (a full run before merging). On
+# Windows, the way the owner runs the app: a fresh clone set up and tested the way a newcomer
+# would run it (no .env, no data, no backups), the render audit of every page, and the
+# keyboard, component and visual checks. A red full run on main or nightly opens an issue
+# naming the commit.
 name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "ci-full/**"]
   pull_request:
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,7 +28,7 @@ permissions:
 # A pull request's newer push cancels its older run, which no one will read. Pushes to main
 # each finish (the Release workflow needs a passing run on main's own commit).
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}', github.event_name, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -64,25 +79,101 @@ jobs:
           git fetch --no-tags --depth=1 origin "$BASE_REF"
           npm run license:check -- --quiet --since FETCH_HEAD
 
-  # Lint and types read only the source, the same on any machine, so they run on Linux
-  # (installs in half the time) beside the Windows jobs instead of in front of fresh-clone's tests.
-  lint-and-types:
+  # ------------------------------------------------------------------ the fast checks
+
+  lint:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: ./.github/actions/deps
         with:
-          node-version-file: .nvmrc
-          cache: npm
-      - name: Install
-        run: npm ci --no-audit --no-fund
+          save: "true"
+      # ESLint's own cache, by content: a file whose bytes, config and plugins are unchanged keeps its
+      # last verdict (no rule here reads types across files). Pull requests only; main lints cold.
+      - if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: .eslintcache
+          key: eslint-${{ hashFiles('package-lock.json', 'eslint.config.mjs') }}-${{ github.sha }}
+          restore-keys: eslint-${{ hashFiles('package-lock.json', 'eslint.config.mjs') }}-
       - name: Lint
-        run: npm run lint
+        run: npm run lint -- --cache --cache-strategy content --cache-location .eslintcache
+      - uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: .eslintcache
+          key: eslint-${{ hashFiles('package-lock.json', 'eslint.config.mjs') }}-${{ github.sha }}
+
+  types:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: ./.github/actions/deps
+      # TypeScript's incremental build info: it rechecks every file whose content, or whose
+      # dependencies' types, changed. Pull requests only; main type-checks cold.
+      - if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: .tsbuildinfo
+          key: tsc-${{ hashFiles('package-lock.json', 'tsconfig.json') }}-${{ github.sha }}
+          restore-keys: tsc-${{ hashFiles('package-lock.json', 'tsconfig.json') }}-
       - name: Type-check
-        run: npx tsc --noEmit
+        run: npx tsc --noEmit --incremental --tsBuildInfoFile .tsbuildinfo
+      - uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: .tsbuildinfo
+          key: tsc-${{ hashFiles('package-lock.json', 'tsconfig.json') }}-${{ github.sha }}
+
+  # Every unit test, in four shares run side by side (vitest --shard).
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: ./.github/actions/deps
+      - name: Test (share ${{ matrix.shard }} of 4)
+        run: npm test -- --shard=${{ matrix.shard }}/4
+
+  # Every figure of the demo ties to its proof (npm run proof:sweep on the demo's data). On a
+  # pull request the seeded demo comes from the cache, under the key scripts/demo.ts keeps it
+  # under (every file the seed runs, the schema and migrations, the lockfile, the demo's day,
+  # Node's major version); main seeds it afresh.
+  proof-sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DEMO_SEED_CACHE: ${{ github.workspace }}/data/.seed-cache
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: ./.github/actions/deps
+      - name: What the seed is made from
+        id: key
+        run: echo "key=$(node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/demo.ts --seed-key)" >> "$GITHUB_OUTPUT"
+      - id: kept
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: ${{ env.DEMO_SEED_CACHE }}/${{ steps.key.outputs.key }}
+          key: demo-seed-${{ runner.os }}-${{ steps.key.outputs.key }}
+      - name: Set up (empty database, no shortcut)
+        run: npm run setup -- --no-shortcuts
+      - name: Demo data builds and every figure ties to its proof
+        run: npm run demo -- --sweep ${{ github.event_name != 'pull_request' && '--fresh-seed' || '' }}
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: ${{ env.DEMO_SEED_CACHE }}/${{ steps.key.outputs.key }}
+          key: demo-seed-${{ runner.os }}-${{ steps.key.outputs.key }}
+
+  # ------------------------------------------------------------------ the full checks
 
   fresh-clone:
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -95,6 +186,10 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Set up (empty database, no shortcut)
         run: npm run setup -- --no-shortcuts
+      - name: Lint
+        run: npm run lint
+      - name: Type-check
+        run: npx tsc --noEmit
       - name: Test
         run: npm test
       # The production build is each render-audit job's (below), made the same way on a fresh clone.
@@ -102,57 +197,41 @@ jobs:
         run: npm run demo -- --sweep
 
   # The demo every render-audit job draws: seeded once and shared, since each seed mints its
-  # own record ids and proof keys carry them. It is kept in the Actions cache under the key
-  # scripts/demo.ts keeps it under locally (every file the seed runs, the schema and
-  # migrations, the lockfile, the demo's day and Node's major version), so a run whose
-  # change touches none of them restores it in seconds instead of installing and seeding.
+  # own record ids and proof keys carry them.
   seed:
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 15
     outputs:
       key: ${{ steps.key.outputs.key }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: ./.github/actions/deps
         with:
-          node-version-file: .nvmrc
-      - name: What the seed is made from
-        id: key
-        shell: bash
-        run: echo "key=demo-seed-$(node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/demo.ts --seed-key)" >> "$GITHUB_OUTPUT"
-      - name: Already seeded?
-        id: kept
-        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
-        with:
-          path: data/demo
-          key: ${{ steps.key.outputs.key }}
-          lookup-only: true
-      - name: Install
-        if: steps.kept.outputs.cache-hit != 'true'
-        run: npm ci --no-audit --no-fund
+          save: "true"
       - name: Set up (empty database, no shortcut)
-        if: steps.kept.outputs.cache-hit != 'true'
         run: npm run setup -- --no-shortcuts
       - name: Seed the demo
-        if: steps.kept.outputs.cache-hit != 'true'
         run: npm run demo -- --build-only --fresh-seed
+      - name: This run's own key
+        id: key
+        shell: bash
+        run: echo "key=demo-run-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
-        if: steps.kept.outputs.cache-hit != 'true'
         with:
           path: data/demo
           key: ${{ steps.key.outputs.key }}
 
   # Every page draws what its proof cleared (SSOT F6, scripts/render-audit.ts), in four shards
   # run side by side. Each builds the app itself on a fresh clone (setup, then npm run build),
-  # all at once, which is faster than one build job handing an archive to the others, and
-  # draws its share of the pages' tabs (dealt from scripts/render-audit-costs.json) on the one
-  # shared demo. A shard holds itself to a budget of 135 s (a warning past 75 s): the 180 s and
-  # 100 s it had as one of three, scaled to a quarter of the work. render-audit then holds the
-  # whole run exactly as one unsharded run would (a pending page gone clean, a cleared figure
-  # no page draws). No retries: a view is read only once the page has been idle, not merely
-  # unchanged (scripts/render-audit-drive.ts quietFor), so the same code on the same data
-  # draws the same.
+  # Turbopack's build cache warm, and draws its share of the pages' tabs (dealt from
+  # scripts/render-audit-costs.json) on the one shared demo. A shard holds itself to a budget
+  # of 135 s (a warning past 75 s): the 180 s and 100 s it had as one of three, scaled to a
+  # quarter of the work. render-audit then holds the whole run exactly as one unsharded run
+  # would (a pending page gone clean, a cleared figure no page draws). No retries of a shard or
+  # of the audit.
   render-audit-shard:
+    if: github.event_name != 'pull_request'
     needs: seed
     runs-on: windows-latest
     timeout-minutes: 20
@@ -167,12 +246,7 @@ jobs:
       RENDER_AUDIT_BUDGET_MS: "135000"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - name: Install
-        run: npm ci --no-audit --no-fund
+      - uses: ./.github/actions/deps
       - name: Set up (empty database, no shortcut)
         run: npm run setup -- --no-shortcuts
       # Turbopack's own build cache (on by default, in .next/cache: what a local npm run build
@@ -207,22 +281,18 @@ jobs:
           name: render-audit-a${{ github.run_attempt }}-${{ matrix.shard }}
           path: render-audit-${{ matrix.shard }}.json
           if-no-files-found: ignore
-          retention-days: 3
+          retention-days: 7
 
   # The keyboard, component and visual checks (scripts/ui-checks.ts), on their own beside the
-  # shards rather than after one of them: the same build, made the same way, on the same demo.
+  # shards: the same build, made the same way, on the same demo.
   ui-checks:
+    if: github.event_name != 'pull_request'
     needs: seed
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - name: Install
-        run: npm ci --no-audit --no-fund
+      - uses: ./.github/actions/deps
       - name: Set up (empty database, no shortcut)
         run: npm run setup -- --no-shortcuts
       - name: Turbopack's build cache
@@ -241,11 +311,18 @@ jobs:
           fail-on-cache-miss: true
       - name: Keyboard, component and visual checks
         run: npm run demo -- --ui-checks --reuse-data
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: ui-checks-a${{ github.run_attempt }}
+          path: ui-checks-out/
+          if-no-files-found: ignore
+          retention-days: 7
 
-  # The whole run, merged from its shards: the verdict.
+  # The whole run, merged from its shards: the render audit's verdict.
   render-audit:
     needs: render-audit-shard
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -269,3 +346,37 @@ jobs:
           path: render-audit-costs.json
           if-no-files-found: ignore
           retention-days: 7
+
+  # A red run that no pull request is waiting on (main after a merge, nightly, by hand) still
+  # reaches the owner: an issue naming the commit, the failed jobs and the run. Opened for main
+  # only, and once per commit; elsewhere the run's own page says it.
+  report:
+    needs: [secrets, license, lint, types, test, proof-sweep, fresh-clone, seed, render-audit-shard, ui-checks, render-audit]
+    if: ${{ failure() && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - name: Open an issue naming the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          REF: ${{ github.ref }}
+          EVENT: ${{ github.event_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          failed=$(gh api "repos/$REPO/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs?per_page=100" --jq '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")')
+          subject=$(gh api "repos/$REPO/commits/$SHA" --jq '.commit.message | split("\n")[0]')
+          title="CI failed on ${SHA:0:7} ($EVENT): ${failed:-a job}"
+          body=$(printf 'The %s run on %s failed.\n\nCommit: %s (%s)\nFailed: %s\nRun: %s\n' "$EVENT" "$REF" "$SHA" "$subject" "${failed:-see the run}" "$RUN_URL")
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "Not main ($REF), so no issue. It would read:"; echo "$title"; echo "$body"; exit 0
+          fi
+          if gh issue list --repo "$REPO" --state open --search "\"CI failed on ${SHA:0:7}\" in:title" --json number --jq '.[0].number' | grep -q .; then
+            echo "An open issue already names ${SHA:0:7}."; exit 0
+          fi
+          gh issue create --repo "$REPO" --title "$title" --body "$body"

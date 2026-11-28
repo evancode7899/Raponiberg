@@ -38,8 +38,6 @@ export type DriveConfig = {
   base: string;
   /** How long a view may take to settle (its data loaded, no figure still verifying). */
   settleMs: number;
-  /** How long nothing may change before a view counts as drawn. */
-  quietMs: number;
   /** The day the server pins (APP_TODAY): the browser's clock reads it too. */
   today?: string;
   /** The lock screen was passed already (render-audit-real.ts): each page starts unlocked. */
@@ -113,23 +111,23 @@ function drawerTokens(): string[] {
 /**
  * Installed in every document before the app's own scripts: notes the last time anything the
  * audit reads changed (a node added or removed, text, or an attribute a figure, control or
- * loading state carries) and how many fetches the page has open, so settle() waits for the
- * page to go quiet instead of sampling it.
+ * loading state carries), how many fetches the page has open, and when the browser last gave
+ * the page an idle period (requestIdleCallback: the event loop had no task left to run, so no
+ * render, effect or answer was waiting). settle() waits on those signals, never on a quiet gap
+ * of so many milliseconds: a main thread blocked on a loaded runner is not idle, however long
+ * it stays blocked.
  */
-function quietProbe() {
-  const w = window as unknown as { __pfAudit?: { fetching: number; changed: number; beat: number; stalled: number } };
+export function quietProbe() {
+  const w = window as unknown as { __pfAudit?: { fetching: number; changed: number; idle: number } };
   if (w.__pfAudit) return;
-  const s = { fetching: 0, changed: performance.now(), beat: performance.now(), stalled: performance.now() };
+  const s = { fetching: 0, changed: performance.now(), idle: -1 };
   w.__pfAudit = s;
-  // A heartbeat: a tick that comes late means the main thread was busy (hydrating, rendering,
-  // or starved on a loaded runner), so work it queued (an effect that starts a fetch) may not
-  // have run yet. Quiet counts from the last such stall too, not only from the last change
-  // (quietFor), so time spent blocked never passes for time spent idle.
-  setInterval(() => {
-    const now = performance.now();
-    if (now - s.beat > 50) s.stalled = now;
-    s.beat = now;
-  }, 20);
+  const idle = () =>
+    requestIdleCallback(() => {
+      s.idle = performance.now();
+      idle();
+    });
+  idle();
   const f = window.fetch;
   window.fetch = function (this: unknown, ...a: Parameters<typeof fetch>) {
     s.fetching++;
@@ -151,27 +149,22 @@ function quietProbe() {
 }
 
 /**
- * True once React has hydrated what the audit reads, nothing it reads has changed for `quiet`
- * ms, no fetch is open, and no figure or list is still loading. Runs in the browser.
+ * True once React has hydrated what the audit reads, no fetch is open, no figure or list is
+ * still loading, and the browser has had an idle period since the last change. Runs in the browser.
  *
  * Hydrated first: a client page's server HTML can be its tab strip and pickers with no
  * skeleton yet (its loading state is set on the client), so before its script runs it is
- * as quiet as a page with nothing to show. On a busy runner that lasted past the one retry,
- * and the tab was audited as drawing nothing (CI, 2026-11-26/27). React DOM marks each
- * element it has hydrated with a __reactFiber$ key; an element without one is still the
- * server's HTML, or inside a Suspense boundary that hasn't hydrated.
+ * as quiet as a page with nothing to show. React DOM marks each element it has hydrated with
+ * a __reactFiber$ key; an element without one is still the server's HTML, or inside a
+ * Suspense boundary that hasn't hydrated.
  */
-function quietFor(quiet: number) {
-  const s = (window as unknown as { __pfAudit?: { fetching: number; changed: number; beat: number; stalled: number } }).__pfAudit;
-  if (!s) return false;
-  const now = performance.now();
-  // The heartbeat overdue: the thread was blocked until this very poll, and the beat that would say so hasn't run yet.
-  if (now - s.beat > 50) s.stalled = now;
-  if (s.fetching > 0) return false;
+export function quietFor() {
+  const s = (window as unknown as { __pfAudit?: { fetching: number; changed: number; idle: number } }).__pfAudit;
+  if (!s || s.fetching > 0) return false;
   const hydrated = (el: Element) => Object.keys(el).some((k) => k.startsWith("__reactFiber$"));
   if (![...document.querySelectorAll('#main, [role="tablist"], [data-audit-view]')].every(hydrated)) return false;
   if (document.querySelector('[data-clearance="verifying"], [data-skeleton]')) return false;
-  return now - Math.max(s.changed, s.stalled) >= quiet;
+  return s.idle > s.changed;
 }
 
 /** When the page last changed anything the audit reads (quietProbe), in the page's clock. Runs in the browser. */
@@ -192,7 +185,7 @@ export type Worker = {
   context: BrowserContext;
   page: Page;
   errors: string[];
-  net: { inflight: number; last: number };
+  net: { inflight: number; last: number; ended: (() => void)[] };
   asked: Map<string, Asked> | null;
   /** Every path the unit's page was on (loaded, redirected or routed to in place). */
   visited: Set<string>;
@@ -227,7 +220,7 @@ export async function openWorker(browser: Browser, cfg: DriveConfig): Promise<Wo
   });
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
-  const w: Worker = { context, page, errors: [], net: { inflight: 0, last: Date.now() }, asked: null, visited: new Set(), refused, reads: [], started: Date.now() };
+  const w: Worker = { context, page, errors: [], net: { inflight: 0, last: Date.now(), ended: [] }, asked: null, visited: new Set(), refused, reads: [], started: Date.now() };
   const origin = new URL(cfg.base).origin;
   page.on("request", (q: Request) => {
     w.net.inflight++;
@@ -242,6 +235,7 @@ export async function openWorker(browser: Browser, cfg: DriveConfig): Promise<Wo
   const done = () => {
     w.net.inflight = Math.max(0, w.net.inflight - 1);
     w.net.last = Date.now();
+    for (const wake of w.net.ended.splice(0)) wake();
   };
   page.on("framenavigated", (f) => {
     if (f === page.mainFrame()) w.visited.add(new URL(f.url()).pathname);
@@ -288,22 +282,31 @@ async function reset(w: Worker, cfg: DriveConfig) {
   w.started = Date.now();
 }
 
-/** Waits until the view's data has loaded and nothing changes: no request in flight, no figure verifying, nothing redrawn for quietMs. */
+/**
+ * Waits until the view's data has loaded and the page is idle (quietFor), and every request
+ * the browser made for it has finished (a body still arriving after its fetch resolved counts
+ * as loading). Each wait is on an event, with settleMs as the most a view may take.
+ */
 async function settle(w: Worker, cfg: DriveConfig): Promise<string | null> {
   const until = Date.now() + cfg.settleMs;
   const never = `never settled in ${cfg.settleMs / 1000}s (figures still verifying, or the page kept changing)`;
   for (;;) {
     const left = until - Date.now();
     if (left <= 0) return never;
-    const quiet = await w.page.waitForFunction(quietFor, cfg.quietMs, { polling: 20, timeout: left }).then(
+    const quiet = await w.page.waitForFunction(quietFor, undefined, { polling: 20, timeout: left }).then(
       () => true,
       () => false,
     );
     if (!quiet) return never;
-    // The page is quiet, and so is the network (a body still arriving after its fetch resolved counts as loading).
-    const netQuiet = Date.now() - w.net.last;
-    if (w.net.inflight === 0 && netQuiet >= cfg.quietMs) return null;
-    await w.page.waitForTimeout(Math.max(10, cfg.quietMs - netQuiet));
+    if (w.net.inflight === 0) return null;
+    // The next request to end, finished or failed (a refused write fails), then look again; settleMs is the most it waits.
+    await new Promise<void>((wake) => {
+      const cap = setTimeout(wake, Math.max(1, until - Date.now()));
+      w.net.ended.push(() => {
+        clearTimeout(cap);
+        wake();
+      });
+    });
   }
 }
 
@@ -368,7 +371,7 @@ export async function auditUnit(w: Worker, cfg: DriveConfig, unit: Unit, all: re
     seen.add(sig);
     if (!views.length && !diag && !s.figures.some((f) => f.clearance === "cleared")) {
       const text = await page.evaluate(() => (document.querySelector("#main") as HTMLElement | null)?.innerText ?? "").catch(() => "");
-      diag = `first view drew no cleared figure (${s.figures.length} figure(s): ${[...new Set(s.figures.map((f) => f.clearance))].join(", ") || "none"}) at ${page.url()}; it said: ${text.replace(/s+/g, " ").trim().slice(0, 240)}; reads: ${w.reads.join("; ") || "none"}`;
+      diag = `first view drew no cleared figure (${s.figures.length} figure(s): ${[...new Set(s.figures.map((f) => f.clearance))].join(", ") || "none"}) at ${page.url()}; it said: ${text.replace(/\s+/g, " ").trim().slice(0, 240)}; reads: ${w.reads.join("; ") || "none"}`;
     }
     stats.draws++;
     if (repeat) stats.repeats++;
@@ -377,9 +380,11 @@ export async function auditUnit(w: Worker, cfg: DriveConfig, unit: Unit, all: re
     return Object.assign(v, { repeat });
   };
   const closeDialog = async () => {
-    for (let k = 0; k < 4 && (await page.locator('[role="dialog"]').count()); k++) {
+    // Each Escape closes the topmost dialog: wait for it to go before pressing again.
+    for (let k = 0, n = await page.locator('[role="dialog"]').count(); k < 4 && n > 0; k++) {
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(50);
+      await page.waitForFunction((was) => document.querySelectorAll('[role="dialog"]').length < was, n, { polling: 20, timeout: 5000 }).catch(() => {});
+      n = await page.locator('[role="dialog"]').count();
     }
     await page.locator('[role="dialog"]').first().waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
   };
@@ -585,12 +590,6 @@ export async function auditUnit(w: Worker, cfg: DriveConfig, unit: Unit, all: re
     if (r && !r.ok()) w.errors.push(`Answered ${r.status()}`);
     // Settled first: a server redirect() lands in the browser after "load".
     await settle(w, cfg);
-    // A page that draws nothing yet may only be between hydrating and asking for its data on a busy machine: one more look.
-    const first = await page.evaluate(collect, undefined);
-    if (!first.figures.length && !first.strays.length) {
-      await page.waitForTimeout(1000);
-      await settle(w, cfg);
-    }
     // An old address that redirects to a page audited in its own right is that page.
     const landed = new URL(page.url()).pathname;
     if (!unit.tab && landed !== unit.route && all.includes(landed)) return { ...unit, views: [], ms: Date.now() - t0, skipped: `redirects to ${landed}`, ...stats, asked: inputs(w) };
