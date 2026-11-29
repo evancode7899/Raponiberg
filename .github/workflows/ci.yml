@@ -125,19 +125,19 @@ jobs:
           path: .tsbuildinfo
           key: tsc-${{ hashFiles('package-lock.json', 'tsconfig.json') }}-${{ github.sha }}
 
-  # Every unit test, in four shares run side by side (vitest --shard).
+  # Every unit test, in six shares run side by side (vitest --shard).
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: ./.github/actions/deps
-      - name: Test (share ${{ matrix.shard }} of 4)
-        run: npm test -- --shard=${{ matrix.shard }}/4
+      - name: Test (share ${{ matrix.shard }} of 6)
+        run: npm test -- --shard=${{ matrix.shard }}/6
 
   # Every figure of the demo ties to its proof (npm run proof:sweep on the demo's data). On a
   # pull request the seeded demo comes from the cache, under the key scripts/demo.ts keeps it
@@ -160,8 +160,6 @@ jobs:
         with:
           path: ${{ env.DEMO_SEED_CACHE }}/${{ steps.key.outputs.key }}
           key: demo-seed-${{ runner.os }}-${{ steps.key.outputs.key }}
-      - name: Set up (empty database, no shortcut)
-        run: npm run setup -- --no-shortcuts
       - name: Demo data builds and every figure ties to its proof
         run: npm run demo -- --sweep ${{ github.event_name != 'pull_request' && '--fresh-seed' || '' }}
       - if: steps.kept.outputs.cache-hit != 'true'
