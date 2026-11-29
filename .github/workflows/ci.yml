@@ -1,17 +1,18 @@
-# Two tiers, one workflow (the Release workflow gates on a passing "CI" run on main's commit).
+# Every check runs on every pull request, before it can be merged, and again on every push to
+# main, nightly, by hand (Actions → CI → Run workflow) and on a push to any ci-full/… branch.
+# The Release workflow gates on a passing "CI" run on main's own commit.
 #
-# Every run, pull requests included: the fast checks, on Linux, side by side, each well under
-# half a minute. Secrets in the history, the LICENSE, lint, types, the whole unit-test suite
-# and the proof sweep of the demo. On a pull request, lint and types start from caches kept
-# by content (ESLint's per-file cache, TypeScript's incremental build info), which only skip
-# files nothing changed; everywhere else they run cold.
+# The fast checks, on Linux, side by side, each well under half a minute: secrets in the
+# history, the LICENSE, lint, types, the whole unit-test suite and the proof sweep of the
+# demo. On a pull request, lint and types start from caches kept by content (ESLint's
+# per-file cache, TypeScript's incremental build info), which only skip files nothing
+# changed; everywhere else they run cold (and fresh-clone lints and type-checks cold on
+# every run).
 #
-# The full checks: on every push to main (after a merge), nightly, by hand (Actions → CI →
-# Run workflow), and on a push to any ci-full/… branch (a full run before merging). On
-# Windows, the way the owner runs the app: a fresh clone set up and tested the way a newcomer
-# would run it (no .env, no data, no backups), the render audit of every page, and the
-# keyboard, component and visual checks. A red full run on main or nightly opens an issue
-# naming the commit.
+# The full checks, on Windows, the way the owner runs the app: a fresh clone set up and
+# tested the way a newcomer would run it (no .env, no data, no backups), the render audit of
+# every page, and the keyboard, component and visual checks. A red run on main or nightly
+# opens an issue naming the commit.
 name: CI
 
 on:
@@ -171,7 +172,6 @@ jobs:
   # ------------------------------------------------------------------ the full checks
 
   fresh-clone:
-    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -197,7 +197,6 @@ jobs:
   # The demo every render-audit job draws: seeded once and shared, since each seed mints its
   # own record ids and proof keys carry them.
   seed:
-    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 15
     outputs:
@@ -229,7 +228,6 @@ jobs:
   # would (a pending page gone clean, a cleared figure no page draws). No retries of a shard or
   # of the audit.
   render-audit-shard:
-    if: github.event_name != 'pull_request'
     needs: seed
     runs-on: windows-latest
     timeout-minutes: 20
@@ -284,7 +282,6 @@ jobs:
   # The keyboard, component and visual checks (scripts/ui-checks.ts), on their own beside the
   # shards: the same build, made the same way, on the same demo.
   ui-checks:
-    if: github.event_name != 'pull_request'
     needs: seed
     runs-on: windows-latest
     timeout-minutes: 20
@@ -320,7 +317,7 @@ jobs:
   # The whole run, merged from its shards: the render audit's verdict.
   render-audit:
     needs: render-audit-shard
-    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
