@@ -280,12 +280,10 @@ async function run(): Promise<Drawn> {
             try {
               w ??= await openWorker(browser, CONFIG);
               r = await auditUnit(w, CONFIG, unit, all, found);
-              // A unit that hit an error runs once more, in a fresh context: one a busy machine caused doesn't change what the run reports, and a real one fails again.
+              // No second try: a unit's error is the verdict. The next unit starts in a fresh context, so nothing this one left behind reaches it.
               if (!clean(r)) {
-                console.log(`${unitName(unit).padEnd(44)} retried${REDACT ? "" : `: ${r.views.flatMap((v) => v.errors)[0]}`}`);
                 await w.context.close().catch(() => {});
-                w = await openWorker(browser, CONFIG);
-                r = await auditUnit(w, CONFIG, unit, all, found);
+                w = null;
               }
             } finally {
               busy--;
