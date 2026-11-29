@@ -61,8 +61,6 @@ const ONLY = process.env.RENDER_AUDIT_ONLY?.split(",").map((s) => s.trim()).filt
 const CONFIG: DriveConfig = {
   base,
   settleMs: 30_000,
-  // As long as the old sampler's gap (two looks 120 ms apart), but every change in between counts now.
-  quietMs: 120,
   today: process.env.APP_TODAY?.trim() || undefined,
   // RENDER_AUDIT_UNLOCK=1: the caller had the server check the lock-screen password (render-audit-real.ts), so each tab starts unlocked, as the lock screen leaves it.
   unlock: process.env.RENDER_AUDIT_UNLOCK === "1",
@@ -282,18 +280,18 @@ async function run(): Promise<Drawn> {
             try {
               w ??= await openWorker(browser, CONFIG);
               r = await auditUnit(w, CONFIG, unit, all, found);
-              // A unit that hit an error runs once more, in a fresh context: one a busy machine caused doesn't change what the run reports, and a real one fails again.
+              // No second try: a unit's error is the verdict. The next unit starts in a fresh context, so nothing this one left behind reaches it.
               if (!clean(r)) {
-                console.log(`${unitName(unit).padEnd(44)} retried${REDACT ? "" : `: ${r.views.flatMap((v) => v.errors)[0]}`}`);
                 await w.context.close().catch(() => {});
-                w = await openWorker(browser, CONFIG);
-                r = await auditUnit(w, CONFIG, unit, all, found);
+                w = null;
               }
             } finally {
               busy--;
             }
             fresh.push(r);
-            line(unit, r);
+            // Why a view drew nothing cleared, on a page the sweep clears figures for (a page that shows none, like Settings, says nothing).
+            const sweptHere = (route: string) => Object.keys(report.cleared).some((k) => k.includes(`"page":"${route.slice(1)}"`));
+            line(unit, r, r.diag && !REDACT && sweptHere(unit.route) ? `\n   ${r.diag}` : "");
           }
         } finally {
           await w?.context.close().catch(() => {});

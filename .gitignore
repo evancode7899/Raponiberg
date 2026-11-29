@@ -53,3 +53,6 @@ next-env.d.ts
 
 # The render audit's shard results (RENDER_AUDIT_OUT in CI)
 /render-audit-*.json
+
+# What the UI checks drew on the last run (scripts/ui-checks.ts)
+ui-checks-out/

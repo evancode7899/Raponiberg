@@ -130,6 +130,15 @@ describe("BYPASS_PENDING: a page's stray money waits for its stage, and the list
     expect(auditRender([view()], sweep, { "/example": "F6b" }).problems).toMatchObject([{ kind: "RENDER_BYPASS", view: "/example" }]);
   });
 
+  it("holds a tab split into parts as the one tab: its page's stage, and a chart label one part's figure draws", () => {
+    // Part 2 of /example draws the strays and a chart; part 1 drew the figure the chart pictures.
+    const part1 = view({ view: "/example [1/2]" });
+    const part2 = view({ view: "/example [2/2] · Show=Change", figures: [], strays: ['$1,234" in "Total $1,234'], chart: ["$4,126"] });
+    expect(auditRender([part1, part2], sweep, { "/example": "F6b" })).toMatchObject({ problems: [], pending: [{ kind: "RENDER_BYPASS", view: "/example [2/2] · Show=Change" }] });
+    // Unsplit, the same views pass the same way: the verdict never hangs on how a run split the tab.
+    expect(auditRender([view(), view({ view: "/example · Show=Change", figures: [], strays: ['$1,234" in "Total $1,234'], chart: ["$4,126"] })], sweep, { "/example": "F6b" }).problems).toEqual([]);
+  });
+
   it("never excuses a mismatch on a pending page", () => {
     expect(auditRender([view({ strays: ["x"], figures: [fig({ text: "$9,999" })] })], sweep, { "/example": "F6b" }).problems).toMatchObject([{ kind: "RENDER_TEXT" }]);
   });

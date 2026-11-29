@@ -262,8 +262,15 @@ export function compositeParts(key: string): string[] {
   return out;
 }
 
+/**
+ * A slow tab split into parts names each part's views "… [i/n]" (scripts/render-audit-drive.ts
+ * unitName): still the same tab and page, whichever part drew them and however many parts
+ * the run's shards split it into.
+ */
+const wholeTab = (unit: string) => unit.replace(/ \[\d+\/\d+\]$/, "");
+
 /** The page a view is on:"/cash-flow › Trends · Months shown=6M ▸ Dining" → "/cash-flow". */
-export const pageOf = (view: string) => view.split(/ [›·▸] /)[0]!;
+export const pageOf = (view: string) => wholeTab(view.split(/ [›·▸] /)[0]!);
 
 export type RenderAudit = {
   /** What fails the audit. */
@@ -280,7 +287,7 @@ export type RenderAudit = {
 };
 
 /** The tab a view is on: "/cash-flow › Merchants · Category=Dining ▸ Acme" → "/cash-flow › Merchants". */
-export const tabOf = (view: string) => view.split(/ [·▸] /)[0]!;
+export const tabOf = (view: string) => wholeTab(view.split(/ [·▸] /)[0]!);
 
 /**
  * A chart's labels that are no figure its tab draws: each money or rate token a chart labels

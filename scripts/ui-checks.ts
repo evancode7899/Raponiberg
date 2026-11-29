@@ -3,21 +3,30 @@
  *
  *   node scripts/ui-checks.ts <demo-url> [--update]
  *
- * scripts/demo.ts runs it with --ui-checks on the server it starts for a render-audit shard
- * (CI shard 2), so it adds well under a minute to CI. Each check drives the app the way a
- * person would (keys, clicks) and looks for what should happen. The visual checks hold a few
- * steady views to the pictures in scripts/ui-baselines/, pixel by pixel within a small
- * tolerance (fonts draw a little differently from machine to machine); --update writes the
- * pictures afresh from this server, to be committed after looking at them. A missing picture
- * is written, not failed. Exits 1 on any failure. Demo only: it refuses any other server.
+ * scripts/demo.ts runs it with --ui-checks (CI's ui-checks job). Each check drives the app the
+ * way a person would (keys, clicks) and waits for what should happen: for an element, a URL,
+ * or the page idle (render-audit-drive.ts quietFor), never for so many milliseconds. The visual
+ * checks hold a few steady views to the pictures in scripts/ui-baselines/, pixel by pixel within
+ * a small tolerance, drawn the same way on any machine: one viewport, a device scale of 1, and
+ * the app's fonts swapped for Geist (SIL Open Font License), read from the copy Next.js ships,
+ * so no system font reaches a picture. --update writes the pictures afresh from this server,
+ * to be committed after looking at them; every run also leaves what it drew in ui-checks-out/.
+ * A missing picture is written, not failed. Exits 1 on any failure. Demo only: it refuses any
+ * other server.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Browser, Page } from "playwright-core";
+import type { Browser, BrowserContext, Page } from "playwright-core";
+import { quietFor, quietProbe } from "./render-audit-drive.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASELINES = path.join(ROOT, "scripts", "ui-baselines");
+/** What this run drew, by the baselines' names (CI uploads it). */
+const OUT = path.join(ROOT, "ui-checks-out");
+/** The one font every picture is drawn in: Geist, as Next.js ships it (installed with the lockfile's next). */
+const FONT_DIR = path.join(ROOT, "node_modules", "next", "dist", "next-devtools", "server", "font");
+const FONTS: Record<string, string> = { "sans.woff2": "geist-latin.woff2", "mono.woff2": "geist-mono-latin.woff2" };
 /** How much may differ before a view fails: a pixel differs when a channel moves by more than DELTA; the share of such pixels may be up to SHARE. */
 export const DELTA = 48;
 export const SHARE = 0.02;
@@ -38,8 +47,16 @@ const commandLine = async (page: Page) => {
   await page.keyboard.press("Control+k");
 };
 
-const settle = (page: Page) =>
-  page.waitForFunction(() => document.querySelectorAll('[data-clearance="cleared"]').length > 0 && !document.querySelector('[data-clearance="verifying"], [data-skeleton]'), null, { timeout: 60_000 });
+/** The page idle (render-audit-drive.ts quietFor): hydrated, nothing loading or verifying, and an idle period since its last change. */
+const idle = (page: Page) => page.waitForFunction(quietFor, undefined, { polling: 20, timeout: 60_000 });
+
+const settle = async (page: Page) => {
+  await page.waitForFunction(() => document.querySelectorAll('[data-clearance="cleared"]').length > 0, null, { timeout: 60_000 });
+  await idle(page);
+};
+
+/** The command line's highlighted suggestion reads `text`: what Enter will do. */
+const highlighted = (page: Page, text: string) => page.locator('[role="option"][aria-selected="true"]', { hasText: text }).waitFor({ timeout: 10_000 });
 
 function expect(ok: boolean, what: string) {
   if (!ok) throw new Error(what);
@@ -85,12 +102,12 @@ export const CHECKS: Check[] = [
       await page.goto("/net-worth");
       await commandLine(page);
       await page.keyboard.type("split tax");
-      await page.waitForTimeout(300);
+      await highlighted(page, "beside this page");
       await page.keyboard.press("Enter");
       await page.locator('section[aria-label^="Beside"] iframe').waitFor({ timeout: 10_000 });
       await page.keyboard.press("Control+k");
       await page.keyboard.type("split");
-      await page.waitForTimeout(300);
+      await highlighted(page, "Close the split view");
       await page.keyboard.press("Enter");
       await page.locator('section[aria-label^="Beside"]').waitFor({ state: "detached", timeout: 10_000 });
     },
@@ -133,26 +150,71 @@ export const CHECKS: Check[] = [
       await page.keyboard.press("Escape");
       await page.locator('[role="dialog"][aria-label^="Tour"]').waitFor({ state: "detached", timeout: 5_000 });
       await page.reload();
-      await page.waitForTimeout(2_000);
-      expect((await page.locator('[role="dialog"][aria-label^="Tour"]').count()) === 0, "the tour came back after it was ended");
+      // The tour says what it decided as soon as it decides (components/shell/Tour.tsx data-pf-tour).
+      await page.locator("html[data-pf-tour]").waitFor({ state: "attached", timeout: 30_000 });
+      const decided = await page.locator("html").getAttribute("data-pf-tour");
+      expect(decided === "not-offered", `the tour came back after it was ended (it says ${decided})`);
     },
   },
 ];
 
 /**
- * A picture of the page once it has stopped changing: its fonts loaded, then two pictures in
- * a row the same. A fixed wait alone took /help mid-draw on a slow runner (5% off, CI 2026-11-26).
+ * A picture of the page once it is drawn: idle (nothing loading or verifying, an idle period
+ * since its last change), with the pinned fonts loaded, then idle again (a font that arrives
+ * lays the page out anew).
  */
 async function steadyShot(page: Page): Promise<Buffer> {
-  await page.evaluate(() => document.fonts.ready.then(() => undefined));
-  let last = await page.screenshot();
-  for (let k = 0; k < 20; k++) {
-    await page.waitForTimeout(250);
-    const now = await page.screenshot();
-    if (now.equals(last)) return now;
-    last = now;
-  }
-  return last;
+  await idle(page);
+  // Both pinned faces loaded and the page drawing in them. (document.fonts.check alone says yes for a family nobody defined.)
+  const why = await page.evaluate(async () => {
+    const faces = [...document.fonts].filter((f) => ["UiChecksSans", "UiChecksMono"].includes(f.family.replace(/"/g, "")));
+    await Promise.all(faces.map((f) => f.load().catch(() => f)));
+    await document.fonts.ready;
+    if (faces.length !== 2 || faces.some((f) => f.status !== "loaded")) return `pinned faces: ${faces.map((f) => `${f.family} ${f.status}`).join(", ") || "none"}`;
+    const body = getComputedStyle(document.body).fontFamily;
+    return body.includes("UiChecksSans") ? null : `the page draws in ${body}`;
+  });
+  if (why) throw new Error(`The pinned fonts aren't drawn (${why}): a picture would be drawn in the machine's own fonts.`);
+  await idle(page);
+  return page.screenshot();
+}
+
+/**
+ * A context every check and picture runs in: one viewport, a device scale of 1, no motion,
+ * the idle probe, and the app's fonts swapped for the pinned ones (served from Next.js's copy;
+ * the page's own CSP is set aside so the style that swaps them applies, nothing else).
+ */
+async function context(browser: Browser, base: string): Promise<BrowserContext> {
+  for (const f of Object.values(FONTS)) if (!existsSync(path.join(FONT_DIR, f))) throw new Error(`${path.join(FONT_DIR, f)} is missing: the UI checks pin their pictures to that font (did next move it?).`);
+  const ctx = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, reducedMotion: "reduce", bypassCSP: true });
+  await ctx.route("**/__ui-checks-font/*", (r) => {
+    const name = new URL(r.request().url()).pathname.split("/").pop()!;
+    const file = FONTS[name];
+    return file ? r.fulfill({ status: 200, contentType: "font/woff2", body: readFileSync(path.join(FONT_DIR, file)) }) : r.fulfill({ status: 404 });
+  });
+  // Neither is a node in the page (a <style> there is dropped when React hydrates <html>): the faces go to
+  // document.fonts, the rules to an adopted style sheet.
+  await ctx.addInitScript(() => {
+    for (const [family, file] of [
+      ["UiChecksSans", "sans"],
+      ["UiChecksMono", "mono"],
+    ]) {
+      const face = new FontFace(family!, `url(/__ui-checks-font/${file}.woff2) format("woff2")`, { weight: "100 900" });
+      document.fonts.add(face);
+      void face.load().catch(() => {});
+    }
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(
+      [
+        ':root, :root * { --ui-font: "UiChecksSans" !important; --font-ui: "UiChecksSans" !important; --font-mono: "UiChecksMono" !important; }',
+        'html, body, body * { font-family: "UiChecksSans" !important; }',
+        'code, pre, kbd, samp, .font-mono, code *, pre *, kbd *, .font-mono * { font-family: "UiChecksMono" !important; }',
+      ].join("\n"),
+    );
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  });
+  await ctx.addInitScript(quietProbe);
+  return ctx;
 }
 
 /** The share of pixels that differ between two pictures of the same size, compared in the page (no image library needed). */
@@ -194,7 +256,7 @@ export async function uiChecks(base: string, opts: { update?: boolean } = {}): P
   const browser = await launch();
   try {
     for (const c of CHECKS) {
-      const ctx = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+      const ctx = await context(browser, base);
       if (!c.fresh) await ctx.addInitScript(() => localStorage.setItem("pf-tour-done", "1"));
       const page = await ctx.newPage();
       const t0 = Date.now();
@@ -208,8 +270,9 @@ export async function uiChecks(base: string, opts: { update?: boolean } = {}): P
       await ctx.close();
     }
     mkdirSync(BASELINES, { recursive: true });
+    mkdirSync(OUT, { recursive: true });
     for (const v of VIEWS) {
-      const ctx = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+      const ctx = await context(browser, base);
       await ctx.addInitScript((theme) => {
         localStorage.setItem("pf-theme", theme);
         localStorage.setItem("pf-tour-done", "1");
@@ -217,8 +280,8 @@ export async function uiChecks(base: string, opts: { update?: boolean } = {}): P
       const page = await ctx.newPage();
       await page.goto(v.at);
       if (v.at !== "/help" && !v.at.startsWith("/settings")) await settle(page);
-      await page.waitForTimeout(800);
       const shot = await steadyShot(page);
+      writeFileSync(path.join(OUT, `${v.name}.png`), shot);
       const file = path.join(BASELINES, `${v.name}.png`);
       if (opts.update || !existsSync(file)) {
         writeFileSync(file, shot);

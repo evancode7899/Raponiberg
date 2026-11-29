@@ -24,6 +24,8 @@
  *                                  one: each seed mints its own record ids, which proof keys carry)
  *   npm run demo -- --render-audit --timings   times every warmed report first (scripts/endpoint-timings.ts)
  *   npm run demo -- --render-audit --ui-checks keyboard, component and visual checks after the audit (scripts/ui-checks.ts)
+ *   npm run demo -- --ui-checks --reuse-data   the UI checks alone, on the production build (CI runs them beside the audit's shards)
+ *   npm run demo -- --seed-key     print the key the seeded demo is kept under (CI caches data/demo by it)
  *   npm run demo -- --render-audit --full      every tab drawn afresh, the render cache unused (below)
  * DEMO_PORT changes the port (default 3001).
  *
@@ -81,21 +83,15 @@ const env: Record<string, string | undefined> = {
   PRISMA_HIDE_UPDATE_MESSAGE: "1",
 };
 
-function node(args: string[], what: string, extra: Record<string, string> = {}, attempts = 1) {
-  for (let k = 1; ; k++) {
-    const r = spawnSync(process.execPath, args, { cwd: ROOT, env: { ...env, ...extra } as NodeJS.ProcessEnv, stdio: "inherit" });
-    if (r.status === 0) return;
-    if (k >= attempts) throw new Error(`${what} failed${attempts > 1 ? ` ${attempts} times in a row` : ""}.`);
-    console.log(`\n${process.env.GITHUB_ACTIONS ? "::warning::" : ""}${what} failed (attempt ${k} of ${attempts}): once more, from scratch, on the same build and data. Code that is wrong fails again.\n`);
-  }
-}
-
 /**
- * RENDER_AUDIT_ATTEMPTS (CI's shards: 2): how many times the render audit and the UI checks
- * run before a failure counts. A shared runner under load can draw a view before its data
- * lands or a picture before its font does; the same code on the same data fails every time.
+ * Runs a script to the end; its failure is the verdict, with no second try. The render audit
+ * waits for each view to settle (scripts/render-audit-drive.ts quietFor) and the UI checks for
+ * each picture to (scripts/ui-checks.ts), so the same code on the same data answers the same.
  */
-const ATTEMPTS = Math.max(1, Number(process.env.RENDER_AUDIT_ATTEMPTS ?? 1));
+function node(args: string[], what: string, extra: Record<string, string> = {}) {
+  const r = spawnSync(process.execPath, args, { cwd: ROOT, env: { ...env, ...extra } as NodeJS.ProcessEnv, stdio: "inherit" });
+  if (r.status !== 0) throw new Error(`${what} failed.`);
+}
 
 /** Where seeded demos are kept, one folder per seed key; the newest few are kept. */
 const SEED_CACHE = process.env.DEMO_SEED_CACHE?.trim() || path.join(os.tmpdir(), "raponiberg-demo-seed");
@@ -167,8 +163,8 @@ function freshBuildDir(): string {
   return target;
 }
 
-/** Starts the demo's Next server on the production build, waits until it answers, runs the render audit on it, and stops it. */
-async function renderAudit(dir: string) {
+/** Starts the demo's Next server on the production build, waits until it answers, runs the render audit on it (`audit`; else only the UI checks), and stops it. */
+async function renderAudit(dir: string, audit: boolean) {
   const base = `http://127.0.0.1:${PORT}`;
   // Another server already there (another checkout's demo) would answer for ours and be audited instead.
   if (await fetch(base).then(() => true, () => false)) throw new Error(`Something already answers on ${base}: stop it, or set DEMO_PORT.`);
@@ -186,23 +182,31 @@ async function renderAudit(dir: string) {
       if (Date.now() > until) throw new Error(`The demo server didn't answer on ${base} within a minute.`);
       await new Promise((r) => setTimeout(r, 500));
     }
-    if (process.argv.includes("--timings")) node(["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", "--disable-warning=ExperimentalWarning", path.join(ROOT, "scripts", "endpoint-timings.ts"), base], "The demo's endpoint timings");
+    if (audit && process.argv.includes("--timings")) node(["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", "--disable-warning=ExperimentalWarning", path.join(ROOT, "scripts", "endpoint-timings.ts"), base], "The demo's endpoint timings");
     // Off CI, a render cache of the demo's own (CI's shards each deal one plan, and its main runs stay whole).
     const cache: Record<string, string> = !process.env.CI && !process.argv.includes("--full") && !process.env.RENDER_AUDIT_SHARD ? { RENDER_AUDIT_CACHE: process.env.RENDER_AUDIT_CACHE?.trim() || path.join(os.tmpdir(), "raponiberg-render-audit", "demo") } : {};
-    node(["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", "--disable-warning=ExperimentalWarning", path.join(ROOT, "scripts", "render-audit.ts"), base], "The demo's render audit", {
-      ...cache,
-      RENDER_AUDIT_BUILD_ID: readFileSync(path.join(ROOT, dir, "BUILD_ID"), "utf8").trim(),
-      ...(process.argv.includes("--sweep") ? { RENDER_AUDIT_SWEEP_GATE: "1" } : {}),
-    }, ATTEMPTS);
-    if (process.argv.includes("--ui-checks")) node(["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", "--disable-warning=ExperimentalWarning", path.join(ROOT, "scripts", "ui-checks.ts"), base], "The demo's UI checks", {}, ATTEMPTS);
+    if (audit)
+      node(["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", "--disable-warning=ExperimentalWarning", path.join(ROOT, "scripts", "render-audit.ts"), base], "The demo's render audit", {
+        ...cache,
+        RENDER_AUDIT_BUILD_ID: readFileSync(path.join(ROOT, dir, "BUILD_ID"), "utf8").trim(),
+        ...(process.argv.includes("--sweep") ? { RENDER_AUDIT_SWEEP_GATE: "1" } : {}),
+      });
+    if (process.argv.includes("--ui-checks")) node(["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", "--disable-warning=ExperimentalWarning", path.join(ROOT, "scripts", "ui-checks.ts"), base], "The demo's UI checks");
   } finally {
     server.kill();
   }
 }
 
+// --seed-key: the key the seeded demo is kept under, printed (CI caches data/demo by it). Needs no packages installed.
+if (process.argv.includes("--seed-key")) {
+  console.log(seedKey());
+  process.exit(0);
+}
+
 try {
   // Checked first, so a stale build fails before the minutes of demo data and sweep.
-  const auditDir = process.argv.includes("--render-audit") ? freshBuildDir() : null;
+  const audit = process.argv.includes("--render-audit");
+  const auditDir = audit || process.argv.includes("--ui-checks") ? freshBuildDir() : null;
   if (!process.argv.includes("--reuse-data")) buildDemoData();
   else if (!existsSync(DB)) throw new Error(`--reuse-data: no demo database at ${path.relative(ROOT, DB)}.`);
   // With --render-audit too, the server's sweep is held to the same rules there (RENDER_AUDIT_SWEEP_GATE): one sweep, not two.
@@ -210,7 +214,7 @@ try {
     node(["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", "--disable-warning=ExperimentalWarning", path.join(ROOT, "scripts", "proof-sweep.ts")], "The demo's proof sweep");
   }
   if (auditDir) {
-    await renderAudit(auditDir);
+    await renderAudit(auditDir, audit);
   } else if (!process.argv.includes("--build-only") && !process.argv.includes("--sweep")) {
     const dir = buildDir();
     if (!dev && !existsSync(path.join(ROOT, dir, "BUILD_ID"))) throw new Error(`No production build in ${dir}: run npm run build first, or use npm run demo -- --dev.`);

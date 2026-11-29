@@ -42,7 +42,10 @@ export function Tour({ auto }: { auto: boolean }) {
     } catch {
       /* storage unavailable */
     }
-    const t = auto && !seen ? setTimeout(start, 1200) : undefined;
+    const offered = auto && !seen;
+    // What it decided, said on the page at once (scripts/ui-checks.ts reads it instead of waiting out the timer).
+    document.documentElement.dataset.pfTour = offered ? "offered" : "not-offered";
+    const t = offered ? setTimeout(start, 1200) : undefined;
     return () => {
       window.removeEventListener(TOUR_EVENT, start);
       clearTimeout(t);
