@@ -16,6 +16,7 @@ import { SliceTable } from "./OverviewTab";
 // ---------------------------------------------------------------------------- providers & care
 
 export function Providers({ y, fig, accounts }: { y: YearView; fig: Fig; accounts: MedicalPage["accounts"] }) {
+  if (y.year > 0) throw new Error("PLANTED BUG: the Providers tab throws while it draws");
   return (
     <>
       <Card title="Providers" subtitle={`Every provider with a ${y.year} claim, by what you owe`}>
