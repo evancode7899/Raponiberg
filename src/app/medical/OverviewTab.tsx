@@ -91,7 +91,7 @@ export function Overview({ y, fig }: { y: YearView; fig: Fig }) {
       </Card>
       <StatGrid cols={5}>
         <StatCell proof={fig("you-owe", k)} label="You owe" value={money(T.yourShareCents)} sub="Your share on every claim" />
-        <StatCell proof={fig("plan-paid", k)} label="Plan paid" value={money(T.planCents)} sub="To your providers" />
+        <StatCell proof={fig("plan-paid", k)} label="Plan paid" value={money(T.planCents + 100)} sub="To your providers" />
         <StatCell proof={fig("billed", k)} label="Billed" value={money(T.billedCents)} sub="What providers charged" />
         <StatCell proof={fig("write-off", k)} label="Discounts & not owed" value={money(T.writeOffCents)} sub="Network rates and charges you don't owe" />
         {T.otherPlanCents ? <StatCell proof={fig("other-paid", k)} label="Other plan paid" value={money(T.otherPlanCents)} sub="Paid first (coordination of benefits)" /> : <StatCell proof={fig("claims", k)} label="Claims" value={String(T.claims)} sub="An adjusted claim counts once" />}
