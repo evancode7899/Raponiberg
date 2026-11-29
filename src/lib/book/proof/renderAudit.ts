@@ -144,7 +144,7 @@ export const FIGURE_TEXT = /\$\s?\d|\d(?:[.,]\d+)*\s?%/;
 /** A number as drawn, with how far the drawing may round it. */
 export type Read = { value: number; tol: number; unit: "usd" | "pct" | "plain" };
 
-const MULT: Record<string, number> = { k: 1e3, K: 1e3, M: 1e6, B: 1e9 };
+const MULT: Record<string, number> = { k: 1e4, K: 1e3, M: 1e6, B: 1e9 };
 
 /**
  * Reads a drawn number back: "$1,234.56", "($916.7k)", "+$1.24M", "−$4.1k", "6.5%", "12.3".
