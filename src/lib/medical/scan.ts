@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { pdfsUnder } from "../statements/folderWalk.ts";
 import { importedHashes, statementsFolder } from "../ingest/importFiles.ts";
 import { extractPdfText, positionedItems } from "../statements/extractPdfText.ts";
 import { hashFile } from "../statements/hashFile.ts";
@@ -24,12 +25,6 @@ type Db = PrismaClient | Prisma.TransactionClient;
  * for it lands, MEDICAL_READER_VERSION goes up and the file is read again.
  */
 
-function walk(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const p = path.join(dir, e.name);
-    return e.isDirectory() ? walk(p) : e.isFile() && /\.pdf$/i.test(e.name) ? [p] : [];
-  });
-}
 
 /** Reads one PDF: an EOB, an EOB waiting for its reader, or nothing this page uses. */
 export async function readMedicalPdf(bytes: Buffer): Promise<Pick<MedicalFileEntry, "doc" | "error">> {
@@ -63,7 +58,7 @@ async function scan(db: Db, folder: string): Promise<MedicalDocsFile> {
   const fresh: { rel: string; stamp: string; sha: string; bytes: Buffer }[] = [];
   let changed = false;
 
-  for (const abs of walk(folder)) {
+  for (const abs of pdfsUnder(folder)) {
     const rel = path.relative(folder, abs).split(path.sep).join("/");
     const s = statSync(abs);
     const stamp = `${s.mtimeMs}:${s.size}`;
