@@ -24,8 +24,9 @@ import { parseStatementText } from "../src/lib/ingest/parsers/index.ts";
 import type { ParsedDocument } from "../src/lib/ingest/types.ts";
 import { refreshDerived } from "../src/lib/ledger/maintenance.ts";
 import { extractPdfText } from "../src/lib/statements/extractPdfText.ts";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { pdfsUnder } from "../src/lib/statements/folderWalk.ts";
 
 const args = process.argv.slice(2);
 const review = args.includes("--review");
@@ -33,17 +34,11 @@ const review = args.includes("--review");
 if (existsSync(".env")) process.loadEnvFile(".env");
 const folder = args.find((a) => !a.startsWith("--")) ?? statementsFolder();
 
-function walk(dir: string): string[] {
-  return readdirSync(dir).flatMap((f) => {
-    const p = path.join(dir, f);
-    return statSync(p).isDirectory() ? walk(p) : p.toLowerCase().endsWith(".pdf") ? [p] : [];
-  });
-}
 
 type Parsed = { file: string; bytes: Buffer; text: string; doc: ParsedDocument };
 const parsed: Parsed[] = [];
 const unrecognized: string[] = [];
-for (const file of walk(folder)) {
+for (const file of pdfsUnder(folder)) {
   const bytes = readFileSync(file);
   const text = await extractPdfText(bytes);
   const outcome = parseStatementText(text, householdPatterns());

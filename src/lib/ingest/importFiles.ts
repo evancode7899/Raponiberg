@@ -1,10 +1,11 @@
 import type { PrismaClient } from "@prisma/client";
 import { statSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { dataDir, isDemo } from "../dataDir.ts";
 import { refreshDerived, type MaintenanceReport } from "../ledger/maintenance.ts";
 import { extractPdfText } from "../statements/extractPdfText.ts";
+import { pdfsUnder } from "../statements/folderWalk.ts";
 import { hashFile } from "../statements/hashFile.ts";
 import { commitDocument, type CommitResult } from "./commitDocument.ts";
 import { householdPatterns } from "../household/householdFile.ts";
@@ -140,18 +141,6 @@ export function statementsFolder(): string {
   return process.env.STATEMENTS_DIR?.trim() || path.resolve(process.cwd(), "..", "Statements");
 }
 
-async function walkPdfs(dir: string): Promise<string[]> {
-  const entries = await readdir(dir, { withFileTypes: true });
-  const nested = await Promise.all(
-    entries.map((e) => {
-      const p = path.join(dir, e.name);
-      if (e.isDirectory()) return walkPdfs(p);
-      return Promise.resolve(e.isFile() && e.name.toLowerCase().endsWith(".pdf") ? [p] : []);
-    }),
-  );
-  return nested.flat();
-}
-
 /**
  * A file imported before its parser learned to read it differently (its version was
  * bumped) is read again rather than skipped as a duplicate: the stored document and its
@@ -172,7 +161,8 @@ export async function dropOutdatedReading(db: PrismaClient, bytes: Buffer, doc: 
 }
 
 /**
- * PDFs in the statements folder (recursively) to import: those whose exact bytes aren't
+ * PDFs in the statements folder (recursively, leaving out folders marked to be ignored, see
+ * folderWalk.ts) to import: those whose exact bytes aren't
  * imported yet, and those imported by an older version of their parser (read again, see
  * dropOutdatedReading). Life insurance documents the Insurance page has read, and EOBs the Medical page has read, are left out. Files are named by their path relative to the folder, e.g.
  * "1. Chase/2026-08.pdf".
@@ -182,7 +172,7 @@ export async function findNewFolderFiles(
   folder = statementsFolder(),
   opts: { outdatedOnly?: boolean } = {},
 ): Promise<{ folder: string; total: number; files: ImportFile[]; outdated: number }> {
-  const paths = await walkPdfs(folder);
+  const paths = pdfsUnder(folder);
   const all = await Promise.all(
     paths.map(async (p) => {
       const bytes = await readFile(p);

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { pdfsUnder } from "../statements/folderWalk.ts";
 import { parseBrokerage1099, parseInt1099, parseK1, parseR1099, parseSa5498, parseStateK1 } from "./forms.ts";
 import { readPdf } from "./pdf.ts";
 import { parseReturns } from "./returns.ts";
@@ -17,12 +18,6 @@ import { parseW2 } from "./w2.ts";
 /** Bump (in store.ts) when a parser changes what it reads: every PDF is then read again on the next scan. */
 export { TAX_DOCS_VERSION };
 
-function walk(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const p = path.join(dir, e.name);
-    return e.isDirectory() ? walk(p) : e.isFile() && /\.pdf$/i.test(e.name) ? [p] : [];
-  });
-}
 
 /** What a PDF is, from its text (and its file name for worksheets and previews). */
 export function classify(text: string, file: string): TaxDocKind | "RETURN" {
@@ -111,7 +106,7 @@ export async function scanTaxDocs(folder: string, previous: TaxDocsFile | null =
       known.set(base, [...(known.get(base) ?? []), d]);
     }
   }
-  const files = walk(folder).sort();
+  const files = pdfsUnder(folder).sort();
   const docs = new Map<string, TaxDoc>();
   const errors: TaxDocsFile["errors"] = [];
   for (const abs of files) {

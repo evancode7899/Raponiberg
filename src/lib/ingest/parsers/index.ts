@@ -12,6 +12,7 @@ import { detectEmpower, parseEmpower, VERSION as EMPOWER } from "./empower.ts";
 import { detectFidelity, parseFidelity, VERSION as FIDELITY } from "./fidelity.ts";
 import { detectHealthEquity, parseHealthEquity, VERSION as HEALTHEQUITY } from "./healthequity.ts";
 import { detectAdp, detectTrinet, detectVensure, parseAdp, parseTrinet, parseVensure, VERSION as PAYSTUBS } from "./paystubs.ts";
+import { detectQuestrade, parseQuestrade, VERSION as QUESTRADE } from "./questrade.ts";
 import { detectRentBill, parseRentBill, VERSION as RENT_BILL } from "./rentBill.ts";
 import { detectSlavic, parseSlavic, VERSION as SLAVIC } from "./slavic.ts";
 import { detectSupporting, parseSupporting, VERSION as SUPPORTING } from "./supporting.ts";
@@ -49,6 +50,7 @@ export const PARSERS: Parser[] = [
   { id: "slavic-401k", version: SLAVIC, detect: detectSlavic, parse: parseSlavic },
   { id: "vanguard-401k", version: VANGUARD_401K, detect: detectVanguard401k, parse: parseVanguard401k },
   { id: "vanguard-brokerage", version: VANGUARD_BROKERAGE, detect: detectVanguardBrokerage, parse: parseVanguardBrokerage },
+  { id: "questrade", version: QUESTRADE, detect: detectQuestrade, parse: parseQuestrade },
   { id: "trump-account", version: TRUMP_ACCOUNT, detect: detectTrumpAccount, parse: parseTrumpAccount },
   { id: "healthequity-hsa", version: HEALTHEQUITY, detect: detectHealthEquity, parse: parseHealthEquity },
   { id: "lp-capital-statement", version: LP_CAPITAL, detect: detectLpCapitalStatement, parse: parseLpCapitalStatement },

@@ -12,8 +12,9 @@ import { extractPdfText } from "../src/lib/statements/extractPdfText.ts";
 import { householdPatterns } from "../src/lib/household/householdFile.ts";
 import { parseStatementText } from "../src/lib/ingest/parsers/index.ts";
 import { validateDocument } from "../src/lib/ingest/validate.ts";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
+import { pdfsUnder } from "../src/lib/statements/folderWalk.ts";
 
 const args = process.argv.slice(2);
 const showIdx = args.indexOf("--show");
@@ -23,16 +24,10 @@ const folder =
   args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--show") ??
   path.resolve(process.cwd(), "..", "Statements");
 
-function walk(dir: string): string[] {
-  return readdirSync(dir).flatMap((f) => {
-    const p = path.join(dir, f);
-    return statSync(p).isDirectory() ? walk(p) : p.toLowerCase().endsWith(".pdf") ? [p] : [];
-  });
-}
 
 const cents = (c: number) => (c / 100).toFixed(2);
 
-const files = walk(folder).sort();
+const files = pdfsUnder(folder).sort();
 const tally = { ok: 0, failed: 0, unrecognized: 0, error: 0 };
 
 for (const file of files) {

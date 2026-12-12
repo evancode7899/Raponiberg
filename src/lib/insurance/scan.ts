@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { pdfsUnder } from "../statements/folderWalk.ts";
 import { importedHashes, statementsFolder } from "../ingest/importFiles.ts";
 import { extractPdfText, positionedItems } from "../statements/extractPdfText.ts";
 import { hashFile } from "../statements/hashFile.ts";
@@ -19,12 +20,6 @@ type Db = PrismaClient | Prisma.TransactionClient;
  * scan reads the folder once and later ones only stat it.
  */
 
-function walk(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const p = path.join(dir, e.name);
-    return e.isDirectory() ? walk(p) : e.isFile() && /\.pdf$/i.test(e.name) ? [p] : [];
-  });
-}
 
 async function scan(db: Db, folder: string): Promise<InsuranceDocsFile> {
   const previous = readInsuranceDocs();
@@ -34,7 +29,7 @@ async function scan(db: Db, folder: string): Promise<InsuranceDocsFile> {
   const fresh: { rel: string; stamp: string; sha: string; bytes: Buffer }[] = [];
   let changed = false;
 
-  for (const abs of walk(folder)) {
+  for (const abs of pdfsUnder(folder)) {
     const rel = path.relative(folder, abs).split(path.sep).join("/");
     const s = statSync(abs);
     const stamp = `${s.mtimeMs}:${s.size}`;
