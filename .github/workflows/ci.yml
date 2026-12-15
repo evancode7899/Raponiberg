@@ -371,6 +371,13 @@ jobs:
           if [ "$REF" != "refs/heads/main" ]; then
             echo "Not main ($REF), so no issue. It would read:"; echo "$title"; echo "$body"; exit 0
           fi
+          # With issues turned off in the repository settings there is nowhere to open one:
+          # put the report on the run's page instead of failing a second time.
+          if [ "$(gh api "repos/$REPO" --jq '.has_issues')" != "true" ]; then
+            echo "::warning::Issues are disabled on $REPO, so the report is on this run's summary only."
+            printf '### %s\n\n%s\n' "$title" "$body" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if gh issue list --repo "$REPO" --state open --search "\"CI failed on ${SHA:0:7}\" in:title" --json number --jq '.[0].number' | grep -q .; then
             echo "An open issue already names ${SHA:0:7}."; exit 0
           fi

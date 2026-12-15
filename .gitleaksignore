@@ -1,0 +1,10 @@
+# Findings reviewed and confirmed not to be secrets. Each line is one exact fingerprint
+# (commit:file:rule:line), so the rule still applies everywhere else.
+
+# The mortgage page's storage-key constant: the name its inputs are saved under in the
+# browser's localStorage, not a credential. generic-api-key matches any string assigned to a
+# name ending in KEY.
+2db9b6733042a06b57d8fe733bce23510d8f4e3d:src/app/mortgage/inputs.ts:generic-api-key:44
+
+# An earlier version of this file's comment quoted that constant, and the same rule matched it.
+29feb5a1e2defa7d9226153481e286d007c9cc5b:.gitleaksignore:generic-api-key:4
