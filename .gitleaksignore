@@ -1,0 +1,6 @@
+# Findings reviewed and confirmed not to be secrets. Each line is one exact fingerprint
+# (commit:file:rule:line), so the rule still applies everywhere else.
+
+# STORAGE_KEY = "pf-mortgage-v2" is the browser localStorage key the mortgage page saves its
+# inputs under, not a credential. generic-api-key matches the word "KEY" next to a string.
+2db9b6733042a06b57d8fe733bce23510d8f4e3d:src/app/mortgage/inputs.ts:generic-api-key:44
