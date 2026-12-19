@@ -24,7 +24,8 @@ beforeEach(() => {
 });
 afterEach(async () => {
   for (const c of opened.splice(0)) await c.$disconnect();
-  rmSync(tmp, { recursive: true, force: true });
+  // Windows can hold the database file a moment after it is closed.
+  rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe("assertBackupSource", () => {
