@@ -12,7 +12,7 @@ const NEW = '{"asOf":"2031-04-30","report":"net-worth"}';
 
 const EMPTY: Restatements = { version: 1, current: null, monthEnd: null };
 const dir = mkdtempSync(path.join(os.tmpdir(), "pf-restate-test-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+afterAll(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 describe("the restatement log", () => {
   it("replaces the month's record through the month, and closes it into the month-end when a new month's sweep lands", () => {

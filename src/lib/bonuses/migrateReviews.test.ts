@@ -17,7 +17,7 @@ const setup = (exceptions: unknown = null) => {
   if (exceptions) writeFileSync(ex, JSON.stringify(exceptions));
   return { reviews, ex };
 };
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 describe("moving bonus letter reviews into the integrity exceptions", () => {
   it("carries each review across with its gap, note and date, and a reopened one as retired with its reason", () => {

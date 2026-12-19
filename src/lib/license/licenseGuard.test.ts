@@ -32,7 +32,7 @@ beforeEach(() => {
   root = mkdtempSync(path.join(os.tmpdir(), "license-guard-"));
   scaffold();
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 describe("this repository", () => {
   it("passes its own license check", () => {

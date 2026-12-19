@@ -561,7 +561,7 @@ describe("forecast ledger cells on a base case", () => {
       expect(planned).toBeGreaterThan(0);
     } finally {
       process.env.FORECAST_PLAN_FILE = before;
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   }, 60_000);
 });

@@ -222,11 +222,12 @@ jobs:
   # Every page draws what its proof cleared (SSOT F6, scripts/render-audit.ts), in four shards
   # run side by side. Each builds the app itself on a fresh clone (setup, then npm run build),
   # Turbopack's build cache warm, and draws its share of the pages' tabs (dealt from
-  # scripts/render-audit-costs.json) on the one shared demo. A shard holds itself to a budget
-  # of 135 s (a warning past 75 s): the 180 s and 100 s it had as one of three, scaled to a
-  # quarter of the work. render-audit then holds the whole run exactly as one unsharded run
-  # would (a pending page gone clean, a cleared figure no page draws). No retries of a shard or
-  # of the audit.
+  # scripts/render-audit-costs.json) on the one shared demo. A shard past 75 s says so in a
+  # warning and never fails for it: on the same code these runners have taken from 52 to 107 s,
+  # so a clock can't tell a slower page from a slower machine (off CI, the audit still fails
+  # past its budget; a hang still fails, by its own wait or the job's timeout). render-audit
+  # then holds the whole run exactly as one unsharded run would (a pending page gone clean, a
+  # cleared figure no page draws). No retries of a shard or of the audit.
   render-audit-shard:
     needs: seed
     runs-on: windows-latest
@@ -239,7 +240,7 @@ jobs:
       RENDER_AUDIT_SHARD: ${{ matrix.shard }}/4
       RENDER_AUDIT_OUT: render-audit-${{ matrix.shard }}.json
       RENDER_AUDIT_TARGET_MS: "75000"
-      RENDER_AUDIT_BUDGET_MS: "135000"
+      RENDER_AUDIT_BUDGET_MS: "0"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: ./.github/actions/deps

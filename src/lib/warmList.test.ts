@@ -8,13 +8,14 @@ let server: Server;
 let base: string;
 let asked = 0;
 beforeAll(async () => {
-  // A made-up server: the first answer to each path is slow (the report being built), the second quick.
+  // A made-up server: the first answer to each path is slow (the report being built), the second quick. Slow is a
+  // whole second, so a stall on a busy machine can't make the quick answer the slower one.
   const seen = new Set<string>();
   server = createServer((req, res) => {
     asked++;
     const first = !seen.has(req.url!);
     seen.add(req.url!);
-    setTimeout(() => res.writeHead(req.url === "/api/missing" ? 404 : 200, { "content-type": "application/json" }).end(JSON.stringify({ x: "y".repeat(2000) })), first ? 60 : 0);
+    setTimeout(() => res.writeHead(req.url === "/api/missing" ? 404 : 200, { "content-type": "application/json" }).end(JSON.stringify({ x: "y".repeat(2000) })), first ? 1000 : 0);
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -34,7 +35,7 @@ describe("the warm list and its timings", () => {
     expect(asked).toBe(4);
     expect(t.map((x) => x.status).sort()).toEqual([200, 404]);
     for (const x of t) {
-      expect(x.firstMs).toBeGreaterThanOrEqual(50);
+      expect(x.firstMs).toBeGreaterThanOrEqual(900);
       expect(x.cachedMs).toBeLessThan(x.firstMs);
       expect(x.kb).toBeCloseTo(2, 0);
     }

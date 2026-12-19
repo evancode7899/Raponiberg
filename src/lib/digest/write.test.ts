@@ -21,7 +21,7 @@ describe("digestDir", () => {
 
 describe("digestStale", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "digest-"));
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  afterAll(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const file = path.join(dir, "d.html");
   const now = new Date(2026, 2, 31, 12);
 

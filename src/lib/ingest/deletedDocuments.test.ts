@@ -9,7 +9,7 @@ const data = path.join(app, "data");
 mkdirSync(path.join(data, "statements"), { recursive: true });
 writeFileSync(path.join(data, "statements", "abc123.pdf"), "%PDF-1 made up");
 writeFileSync(path.join(app, "outside.pdf"), "%PDF-1 made up");
-afterAll(() => rmSync(app, { recursive: true, force: true }));
+afterAll(() => rmSync(app, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 describe("a deleted document's stored file", () => {
   it("is found where the deletion says, relative to the app folder", () => {

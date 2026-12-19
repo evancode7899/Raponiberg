@@ -195,7 +195,7 @@ describe("Questrade statements", () => {
 
 describe("folders marked to be ignored", () => {
   const root = mkdtempSync(path.join(tmpdir(), "folder-walk-"));
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
   it("leave their PDFs, and their subfolders', out of the scan", () => {
     for (const d of ["Broker/Mine", "Broker/Theirs/Old"]) mkdirSync(path.join(root, d), { recursive: true });

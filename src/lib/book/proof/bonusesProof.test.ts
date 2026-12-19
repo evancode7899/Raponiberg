@@ -143,7 +143,7 @@ beforeAll(() => {
 });
 afterAll(() => {
   delete process.env.BONUS_AWARDS_FILE;
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const report = (book: Book) => buildBonuses(book, AWARDS, TODAY);

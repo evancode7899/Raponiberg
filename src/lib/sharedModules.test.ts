@@ -20,7 +20,7 @@ beforeEach(() => {
 afterEach(() => {
   // Links first, so removing the folder never follows one.
   for (const l of links) rmSync(l, { force: true, recursive: false });
-  rmSync(tmp, { recursive: true, force: true });
+  rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 /** A junction on Windows (no admin rights needed), a directory link elsewhere. */
