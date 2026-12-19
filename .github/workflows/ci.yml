@@ -1,5 +1,5 @@
 # Every check runs on every pull request, before it can be merged, and again on every push to
-# main, nightly, by hand (Actions → CI → Run workflow) and on a push to any ci-full/… branch.
+# main, weekly, by hand (Actions → CI → Run workflow) and on a push to any ci-full/… branch.
 # The Release workflow gates on a passing "CI" run on main's own commit.
 #
 # The fast checks, on Linux, side by side, each well under half a minute: secrets in the
@@ -11,7 +11,7 @@
 #
 # The full checks, on Windows, the way the owner runs the app: a fresh clone set up and
 # tested the way a newcomer would run it (no .env, no data, no backups), the render audit of
-# every page, and the keyboard, component and visual checks. A red run on main or nightly
+# every page, and the keyboard, component and visual checks. A red run on main or weekly
 # opens an issue naming the commit.
 name: CI
 
@@ -20,7 +20,7 @@ on:
     branches: [main, "ci-full/**"]
   pull_request:
   schedule:
-    - cron: "23 6 * * *"
+    - cron: "23 6 * * 1"  # Mondays
   workflow_dispatch:
 
 permissions:
@@ -342,7 +342,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # A red run that no pull request is waiting on (main after a merge, nightly, by hand) still
+  # A red run that no pull request is waiting on (main after a merge, weekly, by hand) still
   # reaches the owner: an issue naming the commit, the failed jobs and the run. Opened for main
   # only, and once per commit; elsewhere the run's own page says it.
   report:

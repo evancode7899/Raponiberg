@@ -16,7 +16,9 @@ let categories: Map<string, string>;
 beforeAll(async () => {
   process.env.ROW_DECISIONS_FILE = path.join(dir, "row-decisions.json");
   process.env.MERCHANT_RULES_FILE = path.join(dir, "merchant-rules.json");
-  db = new PrismaClient({ datasources: { db: { url: `file:${path.join(dir, "test.db").replace(/\\/g, "/")}` } } });
+  // One connection: a pooled one that read the schema half-migrated keeps that copy, and its
+  // deletes then fail on a table made since ("main.Transaction does not exist").
+  db = new PrismaClient({ datasources: { db: { url: `file:${path.join(dir, "test.db").replace(/\\/g, "/")}?connection_limit=1` } } });
   const migrations = path.resolve("prisma/migrations");
   for (const m of readdirSync(migrations, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort()) {
     const sql = readFileSync(path.join(migrations, m, "migration.sql"), "utf8").replace(/^--.*$/gm, "");
@@ -27,7 +29,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await db.$disconnect();
-  rmSync(dir, { recursive: true, force: true });
+  // Windows can hold the database file a moment after it is closed.
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 beforeEach(async () => {

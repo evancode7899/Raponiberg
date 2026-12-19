@@ -17,7 +17,8 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await db.$disconnect();
-  rmSync(dir, { recursive: true, force: true });
+  // Windows can hold the database file a moment after it is closed.
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe("the copy kept before a wipe", () => {
