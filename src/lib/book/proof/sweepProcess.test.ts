@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createSweepRunner, type SweepJob } from "./sweepProcess";
 
 /** A sweep the test finishes by hand, and a record of every one started and stopped. */
@@ -46,9 +46,8 @@ describe("the proof sweep runner", () => {
     const s = createSweepRunner({ stamp: () => stamp, run, pollMs: 5 });
     const waiting = s.report();
     stamp = "b";
-    await tick(20);
+    await vi.waitFor(() => expect(started).toHaveLength(2), { timeout: 20_000, interval: 5 });
     expect(started[0]!.stopped).toBe(true);
-    expect(started).toHaveLength(2);
     expect(started[1]!.stamp).toBe("b");
     started[1]!.finish('{"n":"b"}');
     expect(await waiting).toBe('{"n":"b"}');

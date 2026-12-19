@@ -302,7 +302,7 @@ describe("the HSA report", () => {
 
 describe("the HSA log file", () => {
   let dir = "";
-  afterEach(() => dir && rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => dir && rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const fresh = () => {
     dir = mkdtempSync(path.join(tmpdir(), "hsa-"));
     return path.join(dir, "hsa-expenses.json");

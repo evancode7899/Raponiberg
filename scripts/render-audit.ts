@@ -60,7 +60,7 @@ const WORKERS = Math.max(1, Number(process.env.RENDER_AUDIT_WORKERS ?? 8));
 const ONLY = process.env.RENDER_AUDIT_ONLY?.split(",").map((s) => s.trim()).filter(Boolean);
 const CONFIG: DriveConfig = {
   base,
-  settleMs: 30_000,
+  settleMs: 60_000,
   today: process.env.APP_TODAY?.trim() || undefined,
   // RENDER_AUDIT_UNLOCK=1: the caller had the server check the lock-screen password (render-audit-real.ts), so each tab starts unlocked, as the lock screen leaves it.
   unlock: process.env.RENDER_AUDIT_UNLOCK === "1",
@@ -72,8 +72,8 @@ const CONFIG: DriveConfig = {
 const BUDGET_MS = Number(process.env.RENDER_AUDIT_BUDGET_MS ?? 240_000);
 /**
  * RENDER_AUDIT_TARGET_MS: the time a run should take, said (a GitHub warning on CI) but not
- * failed when a run takes longer within its budget. CI's shared runners vary by half from run
- * to run on the same code, so the budget fails only a run no slow runner explains.
+ * failed. CI sets this and no budget: its shared runners take twice as long on one run as on
+ * another of the same code, so there a slow run is a warning, never a red.
  */
 const TARGET_MS = Number(process.env.RENDER_AUDIT_TARGET_MS ?? 0);
 /** RENDER_AUDIT_REDACT=1: real data, so the console says problem kinds, pages and counts, never a drawn value, key or name. */

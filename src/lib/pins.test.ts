@@ -13,7 +13,7 @@ const file = () => {
   return path.join(d, "pins.json");
 };
 afterEach(() => {
-  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe("saved views and pins", () => {

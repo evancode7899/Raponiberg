@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Browser, BrowserContext, Page } from "playwright-core";
-import { quietFor, quietProbe } from "./render-audit-drive.ts";
+import { openWorker, quietFor, quietProbe } from "./render-audit-drive.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASELINES = path.join(ROOT, "scripts", "ui-baselines");
@@ -38,25 +38,29 @@ export const VIEWS: { name: string; at: string; theme: "terminal" | "dark" | "li
   { name: "net-worth-dark", at: "/net-worth", theme: "dark" },
 ];
 
+/** How long any one wait may take before it counts as hung. Never a pace a slow machine has to keep. */
+const HUNG_MS = 60_000;
+
 /** fresh: a browser that has never seen the app (the first-run tour); the others start with it seen. */
 type Check = { name: string; fresh?: boolean; run: (page: Page) => Promise<void> };
 
-/** The command line, once the app around the page has drawn it. */
+/** The command line, once the app around the page has drawn it and listens for its keys. */
 const commandLine = async (page: Page) => {
-  await page.locator("header [data-command-root] input").first().waitFor({ timeout: 30_000 });
+  await page.locator("header [data-command-root] input").first().waitFor();
+  await idle(page);
   await page.keyboard.press("Control+k");
 };
 
-/** The page idle (render-audit-drive.ts quietFor): hydrated, nothing loading or verifying, and an idle period since its last change. */
-const idle = (page: Page) => page.waitForFunction(quietFor, undefined, { polling: 20, timeout: 60_000 });
+/** The page idle (render-audit-drive.ts quietFor): drawn and hydrated, nothing loading or verifying, and out of work since its last change. */
+const idle = (page: Page) => page.waitForFunction(quietFor, undefined, { polling: 20, timeout: HUNG_MS });
 
 const settle = async (page: Page) => {
-  await page.waitForFunction(() => document.querySelectorAll('[data-clearance="cleared"]').length > 0, null, { timeout: 60_000 });
+  await page.waitForFunction(() => document.querySelectorAll('[data-clearance="cleared"]').length > 0, null, { timeout: HUNG_MS });
   await idle(page);
 };
 
 /** The command line's highlighted suggestion reads `text`: what Enter will do. */
-const highlighted = (page: Page, text: string) => page.locator('[role="option"][aria-selected="true"]', { hasText: text }).waitFor({ timeout: 10_000 });
+const highlighted = (page: Page, text: string) => page.locator('[role="option"][aria-selected="true"]', { hasText: text }).waitFor();
 
 function expect(ok: boolean, what: string) {
   if (!ok) throw new Error(what);
@@ -64,25 +68,60 @@ function expect(ok: boolean, what: string) {
 
 export const CHECKS: Check[] = [
   {
+    // What the render audit and these checks wait on. It once took an empty page for a finished one, and (under the
+    // audit's pinned clock) a 50 ms timer for an idle browser: red runs on slow runners, with nothing wrong in the app.
+    name: "The audit's idle check waits out an empty page and a busy one, with the clock pinned",
+    run: async (page) => {
+      const base = new URL("/", (await page.goto("/api/app-password"))!.url()).origin;
+      const w = await openWorker(page.context().browser()!, { base, settleMs: HUNG_MS, today: "2026-07-15", unlock: false, drillsPerView: 0, drawersPerView: 0 });
+      try {
+        // Empty, as the app's frame is before its script runs; then drawn, with work still queued behind it.
+        const html = `<!doctype html><body><div></div><script>
+          setTimeout(() => {
+            const main = document.createElement("main");
+            main.id = "main";
+            main.__reactFiber$check = {};
+            document.body.append(main);
+            const queue = new MessageChannel();
+            let left = 100;
+            queue.port1.onmessage = () => {
+              for (let i = 0, x = 0; i < 2e6; i++) x += i;
+              if (left--) queue.port2.postMessage(0);
+              else window.worked = true;
+            };
+            queue.port2.postMessage(0);
+          }, 300);
+        </script></body>`;
+        await w.page.route("**/__idle-check", (r) => r.fulfill({ status: 200, contentType: "text/html", body: html }));
+        await w.page.goto(`${base}/__idle-check`);
+        await idle(w.page);
+        expect(await w.page.evaluate(() => (window as unknown as { worked?: boolean }).worked === true), "it called the page ready before its work was done");
+      } finally {
+        await w.context.close();
+      }
+    },
+  },
+  {
     name: "? shows the keys for where you are, and Esc closes them",
     run: async (page) => {
       await page.goto("/net-worth");
       await settle(page);
       await page.locator("main").focus();
       await page.keyboard.press("Shift+?");
-      await page.locator('[role="dialog"]').first().waitFor({ timeout: 5_000 });
+      await page.locator('[role="dialog"]').first().waitFor();
       await page.keyboard.press("Escape");
-      await page.locator('[role="dialog"]').first().waitFor({ state: "detached", timeout: 5_000 });
+      await page.locator('[role="dialog"]').first().waitFor({ state: "detached" });
     },
   },
   {
     name: "G then a letter jumps to a page",
     run: async (page) => {
       await page.goto("/help");
+      await idle(page);
       await page.locator("main").focus();
-      await page.keyboard.press("g");
-      await page.keyboard.press("c");
-      await page.waitForURL(/\/cash-flow/, { timeout: 15_000 });
+      // Sent together: the app waits 1.5 s for the second key, and a stalled runner mustn't come between them.
+      await Promise.all([page.keyboard.press("g"), page.keyboard.press("c")]);
+      await page.waitForURL(/\/cash-flow/);
     },
   },
   {
@@ -93,7 +132,7 @@ export const CHECKS: Check[] = [
       expect(await page.evaluate(() => document.activeElement?.tagName === "INPUT"), "the command line didn't take the keys");
       await page.keyboard.type("NW");
       await page.keyboard.press("Enter");
-      await page.waitForURL(/\/net-worth/, { timeout: 15_000 });
+      await page.waitForURL(/\/net-worth/);
     },
   },
   {
@@ -104,12 +143,12 @@ export const CHECKS: Check[] = [
       await page.keyboard.type("split tax");
       await highlighted(page, "beside this page");
       await page.keyboard.press("Enter");
-      await page.locator('section[aria-label^="Beside"] iframe').waitFor({ timeout: 10_000 });
+      await page.locator('section[aria-label^="Beside"] iframe').waitFor();
       await page.keyboard.press("Control+k");
       await page.keyboard.type("split");
       await highlighted(page, "Close the split view");
       await page.keyboard.press("Enter");
-      await page.locator('section[aria-label^="Beside"]').waitFor({ state: "detached", timeout: 10_000 });
+      await page.locator('section[aria-label^="Beside"]').waitFor({ state: "detached" });
     },
   },
   {
@@ -122,7 +161,7 @@ export const CHECKS: Check[] = [
       const second = await page.evaluate(() => document.activeElement === document.querySelectorAll("[data-panel]")[1]);
       expect(second, "ArrowRight didn't move to the next panel");
       await page.keyboard.press("i");
-      await page.locator('[data-panel] [role="dialog"]').first().waitFor({ timeout: 5_000 });
+      await page.locator('[data-panel] [role="dialog"]').first().waitFor();
       await page.keyboard.press("Escape");
     },
   },
@@ -133,12 +172,12 @@ export const CHECKS: Check[] = [
       await settle(page);
       await page.locator('main [data-clearance="cleared"]').first().click();
       const drawer = page.locator(".pf-drawer");
-      await drawer.locator("[data-proof-actions]").waitFor({ timeout: 20_000 });
+      await drawer.locator("[data-proof-actions]").waitFor();
       await drawer.getByRole("button", { name: "Pin" }).click();
       expect((await drawer.getByRole("button", { name: "Unpin" }).count()) === 1, "Pin didn't pin");
       await drawer.getByRole("button", { name: "Unpin" }).click();
       await page.keyboard.press("Escape");
-      await drawer.waitFor({ state: "detached", timeout: 5_000 });
+      await drawer.waitFor({ state: "detached" });
     },
   },
   {
@@ -146,12 +185,12 @@ export const CHECKS: Check[] = [
     fresh: true,
     run: async (page) => {
       await page.goto("/help");
-      await page.locator('[role="dialog"][aria-label^="Tour"]').waitFor({ timeout: 30_000 });
+      await page.locator('[role="dialog"][aria-label^="Tour"]').waitFor();
       await page.keyboard.press("Escape");
-      await page.locator('[role="dialog"][aria-label^="Tour"]').waitFor({ state: "detached", timeout: 5_000 });
+      await page.locator('[role="dialog"][aria-label^="Tour"]').waitFor({ state: "detached" });
       await page.reload();
       // The tour says what it decided as soon as it decides (components/shell/Tour.tsx data-pf-tour).
-      await page.locator("html[data-pf-tour]").waitFor({ state: "attached", timeout: 30_000 });
+      await page.locator("html[data-pf-tour]").waitFor({ state: "attached" });
       const decided = await page.locator("html").getAttribute("data-pf-tour");
       expect(decided === "not-offered", `the tour came back after it was ended (it says ${decided})`);
     },
@@ -214,6 +253,7 @@ async function context(browser: Browser, base: string): Promise<BrowserContext> 
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   });
   await ctx.addInitScript(quietProbe);
+  ctx.setDefaultTimeout(HUNG_MS);
   return ctx;
 }
 

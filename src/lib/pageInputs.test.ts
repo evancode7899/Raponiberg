@@ -10,7 +10,7 @@ beforeEach(() => {
   dir = mkdtempSync(path.join(os.tmpdir(), "pf-page-inputs-"));
   file = path.join(dir, "page-inputs.json");
 });
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 describe("page inputs", () => {
   it("saves and reads each page's inputs separately", () => {

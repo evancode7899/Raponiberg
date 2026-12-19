@@ -42,7 +42,7 @@ beforeEach(() => {
   writeFileSync(path.join(dataDir, "row-decisions.journal.jsonl"), "{}\n");
   writeFileSync(path.join(dataDir, "statements", "abc.pdf"), "%PDF-1");
 });
-afterEach(() => rmSync(tmp, { recursive: true, force: true }));
+afterEach(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 describe("createBackup", () => {
   it("writes a snapshot with the database, the data files and a manifest, and mirrors statements", async () => {

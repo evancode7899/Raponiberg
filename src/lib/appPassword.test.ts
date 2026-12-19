@@ -10,7 +10,7 @@ beforeEach(() => {
   dir = mkdtempSync(path.join(os.tmpdir(), "pf-app-password-"));
   file = path.join(dir, "app-password.json");
 });
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 describe("app password", () => {
   it("is 'password' until one is saved", () => {

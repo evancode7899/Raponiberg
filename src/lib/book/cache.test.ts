@@ -23,7 +23,10 @@ beforeEach(() => {
   loadBook.mockReset();
   loadBook.mockImplementation(async () => ({ id: ++n, rows: [{ amountCents: 1 }] }));
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 // mtime resolution can be coarse; writing different content also changes the size.
 const touch = (file: string, text: string) => writeFileSync(path.join(dir, file), text);
@@ -78,18 +81,26 @@ describe("Book cache", () => {
   });
 
   it("rebuilds in the background once the data holds still, including after it changes back", async () => {
-    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    // Driven by a clock the test turns by hand: how many looks at the data pass never depends on the machine.
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const looks = async (n: number) => {
+      for (let i = 0; i < n; i++) {
+        vi.advanceTimersByTime(20);
+        // The build a look may have started (a stub, so a few turns of the event loop) ends before the next.
+        for (let k = 0; k < 5; k++) await new Promise((r) => setImmediate(r));
+      }
+    };
     const stop = keepBookWarm(db, { everyMs: 20 });
-    await wait(60);
+    await looks(3);
     expect(loadBook).toHaveBeenCalledTimes(1);
     touch("exceptions.json", '{"changed":true}');
-    await wait(150);
+    await looks(5);
     expect(loadBook).toHaveBeenCalledTimes(2);
     // A request builds for a passing state; the data then returns to the warmed one.
     touch("exceptions.json", '{"briefly":1}');
     await getBook(db);
     touch("exceptions.json", '{"changed":true}');
-    await wait(150);
+    await looks(5);
     expect(loadBook).toHaveBeenCalledTimes(4);
     expect(await getBook(db)).toBeTruthy();
     expect(loadBook).toHaveBeenCalledTimes(4);
@@ -97,7 +108,10 @@ describe("Book cache", () => {
   });
 
   it("stamps the date, so a new day builds a new Book", () => {
-    expect(dataStamp().startsWith(new Date().toLocaleDateString("en-CA"))).toBe(true);
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-04T12:00:00") });
+    expect(dataStamp().startsWith("2026-03-04")).toBe(true);
+    vi.setSystemTime(new Date("2026-03-05T12:00:00"));
+    expect(dataStamp().startsWith("2026-03-05")).toBe(true);
   });
 
   it("deepFreeze reaches into Maps", () => {

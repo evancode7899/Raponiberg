@@ -6,7 +6,7 @@ import { filesUnder, hashFiles, importGraph } from "./importGraph";
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const tmp = mkdtempSync(path.join(os.tmpdir(), "import-graph-"));
-afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+afterAll(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 function tree(files: Record<string, string>) {
   for (const [f, text] of Object.entries(files)) {
