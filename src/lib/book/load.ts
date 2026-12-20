@@ -2,7 +2,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import type { Lane } from "../classifier/taxonomy.ts";
 import { CLASSIFIER_HOUSEHOLD_SETTING, CLASSIFIER_VERSION_SETTING } from "../classifier/version.ts";
 import { householdPatterns } from "../household/householdFile.ts";
-import type { HouseholdPatterns } from "../household/patterns.ts";
+import { isTaxReported, type HouseholdPatterns } from "../household/patterns.ts";
 import { payrollCodeOf, type PayStubFacts, type PayStubSource, type StubLineKind } from "../ingest/payroll/types.ts";
 import type { BrokerageFacts, HoldingsFacts } from "../ingest/types.ts";
 import { getHouseholdView, type HouseholdViewMode } from "../ledger/householdSettings.ts";
@@ -187,6 +187,7 @@ export type Book = {
   rows: BookRow[];
   rowById: Map<string, BookRow>;
   stubs: BookStub[];
+  /** Brokerage statements' tax figures, but for institutions on nobody's US return (household.json notTaxReported). */
   brokerage: BookBrokerage[];
   /** Holdings snapshots, oldest first. */
   holdings: BookHoldings[];
@@ -521,7 +522,7 @@ export async function loadBook(db: Db, opts: { today?: string; exceptionsFile?: 
       warnings: (s.warningsJson ?? []) as string[],
       depositTransactionId: s.depositTransactionId,
     })),
-    brokerage: brokerage.map((b) => ({
+    brokerage: brokerage.filter((b) => isTaxReported(household, b.document.institution)).map((b) => ({
       id: b.id,
       documentId: b.documentId,
       institution: b.document.institution,

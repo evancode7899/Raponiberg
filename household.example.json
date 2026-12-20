@@ -22,5 +22,6 @@
   "taxYearWarnings": {
     "2025": "Part of 2025 was lived in another state, which isn't modeled."
   },
+  "notTaxReported": ["Example Brokerage Canada"],
   "privacyTerms": ["Pat", "Example", "Acme Corp", "Springfield"]
 }

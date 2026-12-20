@@ -1,4 +1,5 @@
 import { CLASSIFIER_VERSION } from "../../classifier/version.ts";
+import { isTaxReported } from "../../household/patterns.ts";
 import { FACT_PARSERS, FACTS_VERSION, PAYSTUB_PARSERS, TAX_FACT_PARSERS } from "../../ingest/factsVersion.ts";
 import { PARSER_VERSIONS } from "../../ingest/parsers/index.ts";
 import { TAX_DOCS_VERSION } from "../../taxdocs/store.ts";
@@ -41,6 +42,11 @@ export function checkFreshness(book: Book, c: Collector) {
   }
   for (const [parserId, docs] of outdated) {
     const current = PARSER_VERSIONS[parserId]!;
+    // Documents of institutions on nobody's US return never withhold taxes. A tax year also
+    // reads the bank accounts' cash flow, so theirs is held back account by account.
+    const untaxed = docs.every((d) => !isTaxReported(book.household, d.institution));
+    const ids = new Set(docs.map((d) => d.id));
+    const accountIds = untaxed ? [...new Set(book.statements.filter((s) => ids.has(s.documentId)).map((s) => s.accountId))] : [];
     c.add({
       id: `ledger.freshness:parser:${parserId}:v${current}`,
       check: "ledger.freshness",
@@ -48,13 +54,15 @@ export function checkFreshness(book: Book, c: Collector) {
       title: `${docs.length} document(s) were read by an older ${parserId} parser`,
       detail: `They were read by version ${Math.min(...docs.map((d) => d.parserVersion))} of the parser; the app now has version ${current}, which reads them differently: ${titles(docs)}.`,
       fix: "Click Scan statements folder (Statements → Import) or restart the app: they're read again from the statements folder, keeping your decisions and exceptions. A file no longer in the folder has to be put back first.",
-      scope: { ...span(docs), affects: affects(parserId) },
+      scope: { ...span(docs), affects: untaxed ? ["NET_WORTH"] : affects(parserId) },
+      ...(accountIds.length ? { extraScopes: accountIds.map((accountId): FindingScope => ({ accountId, ...span(docs), affects: ["CASH_FLOW"] })) } : {}),
     });
   }
   if (outdated.size === 0) c.pass("ledger.freshness", { subject: `Every document read by its current parser`, from: firstDay, to: book.today, affects: ["CASH_FLOW", "NET_WORTH", "PAY", "TAX"] });
 
   // Facts read by an older extractor.
   const staleFacts = book.documents.filter((d) => FACT_PARSERS.includes(d.parserId) && d.factsVersion < FACTS_VERSION && !outdated.has(d.parserId));
+  const staleTaxFacts = staleFacts.some((d) => TAX_FACT_PARSERS.includes(d.parserId) && isTaxReported(book.household, d.institution));
   if (staleFacts.length === 0) c.pass("ledger.freshness", { subject: `Pay stub, tax and holdings figures from the current extractor`, from: firstDay, to: book.today, affects: ["CASH_FLOW", "PAY", "TAX"] });
   else
     c.add({
@@ -70,8 +78,8 @@ export function checkFreshness(book: Book, c: Collector) {
         // income; holdings alone (the Investments page) withhold none of these.
         affects: [
           ...(staleFacts.some((d) => PAYSTUB_PARSERS.includes(d.parserId)) ? (["PAY"] as const) : []),
-          ...(staleFacts.some((d) => PAYSTUB_PARSERS.includes(d.parserId) || TAX_FACT_PARSERS.includes(d.parserId)) ? (["TAX"] as const) : []),
-          ...(staleFacts.some((d) => TAX_FACT_PARSERS.includes(d.parserId)) ? (["CASH_FLOW"] as const) : []),
+          ...(staleFacts.some((d) => PAYSTUB_PARSERS.includes(d.parserId)) || staleTaxFacts ? (["TAX"] as const) : []),
+          ...(staleTaxFacts ? (["CASH_FLOW"] as const) : []),
         ],
       },
     });

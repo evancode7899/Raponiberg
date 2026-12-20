@@ -1,3 +1,4 @@
+import { isTaxReported } from "../../household/patterns.ts";
 import { TAX_YEARS } from "../../tax/params.ts";
 import { accountRef } from "../findingKeys.ts";
 import type { Book } from "../load.ts";
@@ -33,12 +34,13 @@ export function checkTaxParams(book: Book, c: Collector) {
 /**
  * Taxable investment accounts must have their year's tax figures (dividends, interest,
  * realized gains) on file for every year they were open; without them the year's
- * investment income — and so its taxes — can't be known.
+ * investment income — and so its taxes — can't be known. Accounts on nobody's US return
+ * (household.json notTaxReported) need none.
  */
 export function checkTaxCoverage(book: Book, c: Collector) {
   const currentYear = Number(book.today.slice(0, 4));
   for (const a of book.ledger.accounts) {
-    if (a.subtype !== "BROKERAGE") continue;
+    if (a.subtype !== "BROKERAGE" || !isTaxReported(book.household, a.institution)) continue;
     const ids = book.accounts.find((x) => x.id === a.id)?.identifiers ?? [];
     const facts = book.brokerage.filter((b) => ids.includes(b.accountNumber));
     const firstYear = Number(a.timeline.firstDay!.slice(0, 4));

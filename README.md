@@ -94,7 +94,7 @@ launcher's log is `data/logs/launcher.log`.
 |--------|-----------|
 | Ledger (accounts, transactions, settings, audit log, …) | `data/finance.db` |
 | Your decisions that survive rebuilds (exceptions, transfer and row decisions, merchant rules, bonus letters, calculator inputs, app password, HSA receipts log) | `data/*.json` + `*.journal.jsonl` |
-| Household facts the rules need (names as statements print them, a partner's accounts, private funds, local merchants, when finances merged) | `data/household.json` (optional; shape in [`household.example.json`](household.example.json)) |
+| Household facts the rules need (names as statements print them, a partner's accounts, private funds, local merchants, when finances merged, institutions not on a US return) | `data/household.json` (optional; shape in [`household.example.json`](household.example.json)) |
 | Stored statement PDFs | `data/statements/` (originals stay in `STATEMENTS_DIR`) |
 | Filed tax returns and their forms, as read | `data/tax-documents.json` (the PDFs stay in `TAX_DOCS_DIR`) |
 | Settings | `.env` (see [`.env.example`](.env.example)) |

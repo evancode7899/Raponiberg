@@ -29,6 +29,12 @@ export type HouseholdFile = {
   mergeDate?: string;
   /** Tax-year caveats shown on the Taxes page, by year ("2025": "Part of the year was in another state..."). */
   taxYearWarnings?: Record<string, string>;
+  /**
+   * Institutions whose accounts are on nobody's US return (a foreign broker's, say), as the
+   * account names them. Their dividends and interest aren't counted as taxable income, and
+   * nothing about them withholds a tax figure; their balances count in net worth as any other.
+   */
+  notTaxReported?: string[];
   /** Extra words npm run privacy:check refuses to find in the code (names, account endings, figures). */
   privacyTerms?: string[];
 };
@@ -47,6 +53,8 @@ export type HouseholdPatterns = {
   merchantRules: MerchantRule[];
   mergeDate: string | null;
   taxYearWarnings: Record<string, string>;
+  /** Institutions left out of taxes, upper-cased (see isTaxReported). */
+  notTaxReported: readonly string[];
   /** Changes whenever anything that files transactions changes ("" for no household file). */
   fingerprint: string;
 };
@@ -61,8 +69,13 @@ export const NO_HOUSEHOLD: HouseholdPatterns = Object.freeze({
   merchantRules: MERCHANT_RULES,
   mergeDate: null,
   taxYearWarnings: {},
+  notTaxReported: [],
   fingerprint: "",
 });
+
+/** Whether an institution's accounts bear on the household's tax returns (HouseholdFile.notTaxReported says which don't). */
+export const isTaxReported = (h: Pick<HouseholdPatterns, "notTaxReported">, institution: string | null): boolean =>
+  institution == null || !h.notTaxReported.includes(institution.trim().toUpperCase());
 
 /** Compiles the file; throws a message naming the bad field (a damaged file is an error, never "no household"). */
 export function compileHousehold(f: HouseholdFile, source = "data/household.json"): HouseholdPatterns {
@@ -91,6 +104,8 @@ export function compileHousehold(f: HouseholdFile, source = "data/household.json
     return { institution: x.institution, statementName: x.statementName, accountName: x.accountName ?? null, wire: re(`funds[${i}].wirePattern`, x.wirePattern) };
   });
   if (f.mergeDate != null && !/^\d{4}-\d{2}-\d{2}$/.test(f.mergeDate)) fail("mergeDate", "must be YYYY-MM-DD");
+  const notTaxReported: unknown = f.notTaxReported ?? [];
+  if (!Array.isArray(notTaxReported) || notTaxReported.some((x) => typeof x !== "string" || !x.trim())) fail("notTaxReported", "must be a list of institution names");
   const cardholder = re("cardholderNames", f.cardholderNames, "i");
   const wires = funds.flatMap((x) => (x.wire ? [x.wire.source] : []));
 
@@ -105,6 +120,7 @@ export function compileHousehold(f: HouseholdFile, source = "data/household.json
     merchantRules: compileMerchantRules(keywords),
     mergeDate: f.mergeDate ?? null,
     taxYearWarnings: { ...f.taxYearWarnings },
+    notTaxReported: (notTaxReported as string[]).map((x) => x.trim().toUpperCase()),
     fingerprint: hash(JSON.stringify(filing)),
   });
 }

@@ -86,6 +86,7 @@ describe("the household file", () => {
   it("names the bad field of a damaged file", () => {
     expect(() => compileHousehold({ version: 1, merchantKeywords: { nowhere: "X" } })).toThrow(/merchantKeywords\.nowhere/);
     expect(() => compileHousehold({ version: 1, partner: { cardPattern: "(" } })).toThrow(/partner\.cardPattern/);
+    expect(() => compileHousehold({ version: 1, notTaxReported: "Example" as never })).toThrow(/notTaxReported/);
   });
 });
 
