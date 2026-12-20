@@ -118,13 +118,14 @@ export async function commitDocument(db: PrismaClient, input: CommitInput): Prom
 
   const autoCommit = input.autoCommit ?? true;
   const [ctx, categoryIds, { persons }] = await Promise.all([loadClassifyContext(db), ensureCategories(db), loadTaxProfile(db)]);
-  // Stored relative to the app folder (documentFacts re-reads it from there).
+  // Stored relative to the app folder (documentFacts re-reads it from there); a data folder on
+  // another Windows drive has no relative path, so it stays absolute: resolve it, never join.
   const relPath = path.relative(process.cwd(), path.join(dataDir(), "statements", `${fileHash}.${input.fileExtension}`));
   const isSummaryDoc = doc.kind === "PERIOD_SUMMARY";
   // The stored file first: facts are re-read from it later, so the database must never
   // name a file that failed to save. It's named by its hash, so writing it again (or
   // leaving it behind when the import is refused) is harmless.
-  const abs = path.join(process.cwd(), relPath);
+  const abs = path.resolve(process.cwd(), relPath);
   mkdirSync(path.dirname(abs), { recursive: true });
   writeFileSync(abs, input.fileBytes);
 
