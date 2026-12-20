@@ -85,8 +85,9 @@ export function UploadPanel({ api, onChanged, onGo }: { api: Api; onChanged: () 
       clearCachedResponses();
       if (!res.ok || !res.body) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `Import failed (${res.status})`);
       const done = await readImport(res.body, (p) => {
-        if (p.step === "refreshing") setPhase("Refreshing the ledger: transfers and pay stubs…");
-        else setSteps((s) => ({ ...s, [p.fileName]: STEP_WORDS[p.step === "done" ? (p.ok ? "done" : p.reason?.startsWith("DUPLICATE") ? "duplicate" : "failed") : p.step] }));
+        const words = phaseWords(p);
+        if (words) setPhase(words);
+        if ("fileName" in p) setSteps((s) => ({ ...s, [p.fileName]: STEP_WORDS[p.step === "done" ? (p.ok ? "done" : p.reason?.startsWith("DUPLICATE") ? "duplicate" : "failed") : p.step] }));
       });
       setResult(done);
       setFiles([]);
@@ -108,16 +109,24 @@ export function UploadPanel({ api, onChanged, onGo }: { api: Api; onChanged: () 
     setBusy("scan");
     setError(null);
     try {
-      const res = await api.call<UploadResponse>("/api/statements/scan-folder", { method: "POST", json: { review: hold } });
-      setResult(res);
+      const res = await fetch("/api/statements/scan-folder", { method: "POST", body: JSON.stringify({ review: hold }), headers: { ...apiSecretHeaders(), "Content-Type": "application/json" } });
+      clearCachedResponses();
+      if (!res.ok || !res.body) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `Scan failed (${res.status})`);
+      const done = await readImport(res.body, (p) => {
+        const words = phaseWords(p, "scan");
+        if (words) setPhase(words);
+      });
+      clearCachedResponses();
+      setResult(done);
       setScans((n) => n + 1);
-      if (res.outcomes.some((o) => o.ok)) onChanged();
+      if (done.outcomes.some((o) => o.ok)) onChanged();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Scan failed");
     } finally {
       setBusy(null);
+      setPhase(null);
     }
-  }, [api, hold, onChanged]);
+  }, [hold, onChanged]);
 
   // Re-downloads, files no parser reads yet and insurance documents (read on the
   // Insurance and Medical pages) are folded away, so a folder scan's results show what actually changed.
@@ -377,6 +386,15 @@ function SkippedList({ label, note, outcomes }: { label: string; note: string; o
 }
 
 const STEP_WORDS: Record<"reading" | "committing" | "done" | "failed" | "duplicate", string> = { reading: "Reading…", committing: "Committing…", done: "Imported", failed: "Not imported", duplicate: "Already on file" };
+
+/** The line under the buttons while an import runs. An upload lists its own files, so only a scan names each one. */
+function phaseWords(p: ImportProgress, kind: "upload" | "scan" = "upload"): string | null {
+  if (p.step === "waiting") return "Another import is still running: this one starts when it finishes…";
+  if (p.step === "refreshing") return "Refreshing the ledger: transfers and pay stubs…";
+  if (p.step === "done") return null;
+  if (kind === "upload") return p.step === "reading" ? "Reading…" : "Committing…";
+  return `${p.step === "reading" ? "Reading" : "Committing"} ${p.index + 1} of ${p.of}: ${p.fileName}`;
+}
 
 /** The proven-through date and each account's latest statement (/api/statements/edge), or null when it can't be read. */
 async function readEdge(): Promise<Edge | null> {

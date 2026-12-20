@@ -77,7 +77,7 @@ const ACCOUNTS = {
   savings: { institution: "American Express", accountNumber: "6603", accountName: "AMERICAN EXPRESS HIGH YIELD SAVINGS", kind: "SAVINGS", subtype: "SAVINGS", title: "Amex savings statement", opening: 30_000_000 },
   brokerage: { institution: "Fidelity", accountNumber: "Z23-889104", accountName: "FIDELITY JOINT BROKERAGE", kind: "INVESTMENT", subtype: "BROKERAGE", title: "Fidelity brokerage statement", opening: 400_000_000 },
   roth: { institution: "Fidelity", accountNumber: "238-441902", accountName: "FIDELITY ROTH IRA", kind: "INVESTMENT", subtype: "ROTH_IRA", title: "Fidelity Roth IRA statement", opening: 38_000_000 },
-  alex401k: { institution: "Fidelity", accountNumber: "71042", accountName: "HARBORVIEW CAPITAL 401(K) PLAN", kind: "INVESTMENT", subtype: "401K", title: "Harborview Capital 401(k) statement", opening: 115_000_000 },
+  alex401k: { institution: "Fidelity", accountNumber: "71006", accountName: "HARBORVIEW CAPITAL 401(K) PLAN", kind: "INVESTMENT", subtype: "401K", title: "Harborview Capital 401(k) statement", opening: 115_000_000 },
   jordan401k: { institution: "Fidelity", accountNumber: "71388", accountName: "MERIDIAN HEALTH 401(K) PLAN", kind: "INVESTMENT", subtype: "401K", title: "Meridian Health 401(k) statement", opening: 56_000_000 },
 } satisfies Record<string, AccountDef>;
 type AccountKey = keyof typeof ACCOUNTS;

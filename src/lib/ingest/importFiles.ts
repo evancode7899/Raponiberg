@@ -24,8 +24,10 @@ export type ImportFile = { fileName: string; bytes: Buffer };
 
 /** How an import is getting on, file by file: read, then committed in order, then the ledger refreshed once. */
 export type ImportProgress =
+  /** Another import is running: this one starts when it ends. */
+  | { step: "waiting" }
   | { step: "reading"; fileName: string; index: number; of: number }
-  | { step: "committing"; fileName: string }
+  | { step: "committing"; fileName: string; index: number; of: number }
   | { step: "done"; fileName: string; ok: boolean; reason?: string }
   | { step: "refreshing" };
 
@@ -42,28 +44,51 @@ export function commitOrder(a: ParsedDocument, b: ParsedDocument): number {
   );
 }
 
-// One import at a time in this process: two at once (a second click on Scan, or a scan while
-// the launch re-read runs) would both find a file new, and the slower one fail on it.
-// On globalThis: every route's bundle shares the one queue.
-const shared = globalThis as { __pfImports?: Promise<unknown> };
+export type ImportOptions = { review?: boolean; onProgress?: (p: ImportProgress) => void };
+export type ImportResult = { outcomes: FileOutcome[]; maintenance: MaintenanceReport | null };
 
-/** Runs after any import already under way, so files that one commits are found as duplicates. */
-export function importStatementFiles(...args: Parameters<typeof importFiles>): ReturnType<typeof importFiles> {
-  const run = (shared.__pfImports ?? Promise.resolve()).then(() => importFiles(...args));
-  shared.__pfImports = run.catch(() => {});
-  return run;
+// One import at a time per process (kept on globalThis so a dev-server reload shares it).
+// Two at once, such as a folder scan started again while the first still runs, would read
+// the same PDFs twice and race each other to commit them.
+const g = globalThis as unknown as { __statementImport?: { last: Promise<unknown>; pending: number } };
+
+function oneImportAtATime<T>(fn: () => Promise<T>, onProgress?: (p: ImportProgress) => void): Promise<T> {
+  const queue = (g.__statementImport ??= { last: Promise.resolve(), pending: 0 });
+  if (queue.pending > 0) onProgress?.({ step: "waiting" });
+  queue.pending++;
+  const next = queue.last.then(fn).finally(() => {
+    queue.pending--;
+  });
+  queue.last = next.catch(() => undefined);
+  return next;
+}
+
+/** Imports these files once any import already running has finished (see importFiles). */
+export function importStatementFiles(db: PrismaClient, files: ImportFile[], opts: ImportOptions = {}): Promise<ImportResult> {
+  return oneImportAtATime(() => importFiles(db, files, opts), opts.onProgress);
+}
+
+/**
+ * Finds the statements folder's new files and imports them. The folder is looked at only once
+ * any import already running has finished, so what that one imported isn't read again.
+ */
+export function scanStatementsFolder(
+  db: PrismaClient,
+  opts: ImportOptions & { folder?: string } = {},
+): Promise<ImportResult & { folder: string; scanned: number }> {
+  return oneImportAtATime(async () => {
+    const scan = await findNewFolderFiles(db, opts.folder);
+    return { folder: scan.folder, scanned: scan.total, ...(await importFiles(db, scan.files, opts)) };
+  }, opts.onProgress);
 }
 
 /**
  * Parses every file first, then commits statements before summaries, oldest first, so
  * reissued cards chain onto their earlier account no matter what order files arrive in.
- * Runs the ledger-wide refresh once at the end if anything was imported.
+ * Runs the ledger-wide refresh once at the end if anything changed. A file that can't be
+ * committed is reported like any other outcome: the files after it still import.
  */
-async function importFiles(
-  db: PrismaClient,
-  files: ImportFile[],
-  opts: { review?: boolean; onProgress?: (p: ImportProgress) => void } = {},
-): Promise<{ outcomes: FileOutcome[]; maintenance: MaintenanceReport | null }> {
+async function importFiles(db: PrismaClient, files: ImportFile[], opts: ImportOptions): Promise<ImportResult> {
   const outcomes: FileOutcome[] = [];
   const parsed: { file: ImportFile; text: string; doc: ParsedDocument }[] = [];
   const say = opts.onProgress ?? (() => {});
@@ -75,6 +100,9 @@ async function importFiles(
 
   for (const [index, file] of files.entries()) {
     say({ step: "reading", fileName: file.fileName, index, of: files.length });
+    // pdf.js works through promises alone, which never lets the server's other requests in:
+    // without this pause between files, every page hangs until the last PDF is read.
+    await new Promise((resolve) => setImmediate(resolve));
     if (file.bytes.subarray(0, 5).toString("latin1") !== "%PDF-") {
       settle({ fileName: file.fileName, ok: false, reason: "NOT_PDF", message: "Not a PDF file." });
       continue;
@@ -120,18 +148,27 @@ async function importFiles(
 
   parsed.sort((a, b) => commitOrder(a.doc, b.doc));
 
-  for (const { file, text, doc } of parsed) {
-    say({ step: "committing", fileName: file.fileName });
-    await dropOutdatedReading(db, file.bytes, doc);
-    const result = await commitDocument(db, {
-      doc,
-      fileBytes: file.bytes,
-      fileExtension: "pdf",
-      originalFileName: path.basename(file.fileName),
-      sourceText: text,
-      autoCommit: !opts.review,
-      skipRefresh: true,
-    });
+  let changed = false;
+  for (const [index, { file, text, doc }] of parsed.entries()) {
+    say({ step: "committing", fileName: file.fileName, index, of: parsed.length });
+    let result: CommitResult;
+    try {
+      if (await dropOutdatedReading(db, file.bytes, doc)) changed = true;
+      result = await commitDocument(db, {
+        doc,
+        fileBytes: file.bytes,
+        fileExtension: "pdf",
+        originalFileName: path.basename(file.fileName),
+        sourceText: text,
+        autoCommit: !opts.review,
+        skipRefresh: true,
+      });
+    } catch (e) {
+      console.error("Importing a statement failed:", e);
+      settle({ fileName: file.fileName, ok: false, reason: "COMMIT_ERROR", message: "Could not be saved to the ledger. Scan or import it again to retry; the server log has the details." });
+      continue;
+    }
+    if (result.ok) changed = true;
     settle(
       result.ok
         ? { fileName: file.fileName, ok: true, result }
@@ -139,8 +176,8 @@ async function importFiles(
     );
   }
 
-  if (outcomes.some((o) => o.ok)) say({ step: "refreshing" });
-  const maintenance = outcomes.some((o) => o.ok) ? await refreshDerived(db) : null;
+  if (changed) say({ step: "refreshing" });
+  const maintenance = changed ? await refreshDerived(db) : null;
   return { outcomes, maintenance };
 }
 
@@ -239,8 +276,10 @@ export async function storedDocumentIndex(db: Pick<PrismaClient, "sourceDocument
  */
 export async function rereadOutdatedStatements(db: PrismaClient): Promise<number> {
   if (!statSync(statementsFolder(), { throwIfNoEntry: false })?.isDirectory()) return 0;
-  const scan = await findNewFolderFiles(db, statementsFolder(), { outdatedOnly: true });
-  if (scan.files.length === 0) return 0;
-  const { outcomes } = await importStatementFiles(db, scan.files);
-  return outcomes.filter((o) => o.ok).length;
+  return oneImportAtATime(async () => {
+    const scan = await findNewFolderFiles(db, statementsFolder(), { outdatedOnly: true });
+    if (scan.files.length === 0) return 0;
+    const { outcomes } = await importFiles(db, scan.files, {});
+    return outcomes.filter((o) => o.ok).length;
+  });
 }

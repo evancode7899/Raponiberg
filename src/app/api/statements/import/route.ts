@@ -1,6 +1,7 @@
 import { checkApiAuth } from "@/lib/auth/checkApiSecret";
 import { prisma } from "@/lib/db";
-import { importStatementFiles, type ImportProgress } from "@/lib/ingest/importFiles";
+import { importStatementFiles } from "@/lib/ingest/importFiles";
+import { importStream } from "@/lib/ingest/importStream";
 import { MAX_STATEMENT_UPLOAD_BYTES, bytesLabel, requestTooLarge, statementUploadProblem } from "@/lib/uploadLimits";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -41,17 +42,5 @@ export async function POST(request: NextRequest) {
 
   const loaded = await Promise.all(files.map(async (f) => ({ fileName: f.name, bytes: Buffer.from(await f.arrayBuffer()) })));
   if (request.nextUrl.searchParams.get("stream") !== "1") return NextResponse.json(await importStatementFiles(prisma, loaded, { review }));
-  const enc = new TextEncoder();
-  const body = new ReadableStream<Uint8Array>({
-    async start(c) {
-      const line = (x: unknown) => c.enqueue(enc.encode(JSON.stringify(x) + "\n"));
-      try {
-        line({ done: await importStatementFiles(prisma, loaded, { review, onProgress: (p: ImportProgress) => line({ progress: p }) }) });
-      } catch (e) {
-        line({ error: e instanceof Error ? e.message : "Import failed" });
-      }
-      c.close();
-    },
-  });
-  return new NextResponse(body, { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" } });
+  return importStream((onProgress) => importStatementFiles(prisma, loaded, { review, onProgress }));
 }
