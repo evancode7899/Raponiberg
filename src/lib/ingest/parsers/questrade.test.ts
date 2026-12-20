@@ -20,6 +20,10 @@ type Opts = {
   closing?: string;
   cash?: string;
   fees?: string;
+  /** The month's printed return, and the rows of the Investment income and Cash changes tables. */
+  monthReturn?: string;
+  income?: string[];
+  cashChanges?: string[];
 };
 
 const fixture = (o: Opts = {}) => {
@@ -37,6 +41,9 @@ const fixture = (o: Opts = {}) => {
     // CAD 1,000.00 + USD 1,000.00: 2,200.00 at 1.2000, 2,250.00 at 1.2500.
     cash = "1,000.00 1,000.00 2,200.00 1,000.00 1,000.00 2,250.00",
     fees = "- - - - - -",
+    monthReturn,
+    income = [],
+    cashChanges = [],
   } = o;
   const footer = `40001234\tAccount #:\nPage 1 of 9\n${current}\tCurrent month:\t$${prevRate}\tPrevious month FX rate: $1.00 USD = CAD\t$${rate}\tCurrent month FX rate: $1.00 USD = CAD\n©Questrade, Inc. All rights reserved.`;
   return [
@@ -76,7 +83,10 @@ const fixture = (o: Opts = {}) => {
     "Commission² - - - - - -",
     `Fees And Rebates ${fees}`,
     "Other transactions² - - - - - -",
+    ...cashChanges,
     footer,
+    ...(monthReturn ? ["Investment return", `Money-weighted total return² ${monthReturn} 2.0 3.0 4.0 5.0 6.0`, footer] : []),
+    ...(income.length ? ["Investment income", "CURRENT MONTH YEAR TO DATE", "Earned CAD USD Combined in", ...income, footer] : []),
   ].join("\n");
 };
 
@@ -182,6 +192,48 @@ describe("Questrade statements", () => {
     expect(fails(fixture())).toBe(false);
     expect(fails(fixture({ change: "(45.00)" }))).toBe(true);
     expect(fails(fixture({ rate: "1.2500", prevRate: "1.2000" }))).toBe(true);
+  });
+
+  it("takes a change in balance printed as a dash only when the month's printed return makes it", () => {
+    const failed = (o: Opts) => parseQuestrade(fixture(o)).sections[0]!.checks.filter((c) => Math.abs(c.expectedCents - c.actualCents) > (c.toleranceCents ?? 0)).map((c) => c.label);
+    // 2,250.00 to 2,210.00 is -1.8%.
+    expect(failed({ change: "-", monthReturn: "(1.8)" })).toEqual([]);
+    expect(parseQuestrade(fixture({ change: "-", monthReturn: "(1.8)" })).sections[0]!.growthCents).toBe(4_167);
+    // No return to check it with, another return, or one of the other sign: held.
+    expect(failed({ change: "-" })).toHaveLength(1);
+    expect(failed({ change: "-", monthReturn: "(0.4)" })).toHaveLength(1);
+    expect(failed({ change: "-", monthReturn: "1.8" })).toHaveLength(1);
+    // A printed change that doesn't add up is never excused by the return.
+    expect(failed({ change: "(45.00)", monthReturn: "(1.8)" })).toHaveLength(1);
+    // Nor is a month with a deposit printed.
+    expect(failed({ change: "-", deposits: "10.00", monthReturn: "(1.8)" })).toHaveLength(1);
+  });
+
+  it("reads a taxable account's year-to-date dividends and interest, in US dollars", () => {
+    const cashChanges = ["Dividends² 6.00 - 6.00 24.00 - 24.00", "Sales 90.00 - 90.00 90.00 - 90.00"];
+    const income = ["Dividend 6.00 6.00 24.00 24.00", "Interest - - 12.00 12.00", "6.00 6.00 36.00 36.00", "Investment expenses", "Interest - - 99.00 99.00", "- - 99.00 99.00"];
+    const doc = parseQuestrade(fixture({ type: "Individual Margin", income, cashChanges }));
+    expect(doc.brokerageFacts).toHaveLength(1);
+    const f = doc.brokerageFacts![0]!;
+    expect([f.kind, f.ownerLine, f.accountNumber, f.periodEnd]).toEqual(["TAXABLE", "PAT EXAMPLE", "40001234", "2031-04-30"]);
+    expect(f.income).toEqual({ dividends: 2_000, interest: 1_000, capGainDistShort: 0, capGainDistLong: 0, taxExempt: 0, taxDeferred: 0 });
+    expect(f.realized).toBeNull();
+    expect(doc.warnings.some((w) => /don't print realized gains/.test(w))).toBe(true);
+    const tie = (d: typeof doc) => d.sections[0]!.checks.find((c) => /Investment income dividends/.test(c.label))!;
+    expect([tie(doc).expectedCents, tie(doc).actualCents]).toEqual([2_400, 2_400]);
+    // The older layout's six columns and its "Dividends" label.
+    const old = parseQuestrade(fixture({ type: "Individual Margin", income: ["Dividends 6.00 - 6.00 24.00 - 24.00", "6.00 - 6.00 24.00 - 24.00"], cashChanges }));
+    expect(old.brokerageFacts![0]!.income).toMatchObject({ dividends: 2_000, interest: 0 });
+  });
+
+  it("leaves tax figures unread, and says so, when the table is missing or has an unfamiliar row", () => {
+    for (const income of [[], ["Royalties - - 5.00 5.00", "- - 5.00 5.00"]]) {
+      const doc = parseQuestrade(fixture({ type: "Individual Margin", income }));
+      expect(doc.brokerageFacts![0]!.income).toBeNull();
+      expect(doc.warnings.some((w) => /tax figures were not read/.test(w))).toBe(true);
+    }
+    // A registered account has none to read.
+    expect(parseQuestrade(fixture()).brokerageFacts).toEqual([]);
   });
 
   it("is found by the registry, and no other parser claims it", () => {
