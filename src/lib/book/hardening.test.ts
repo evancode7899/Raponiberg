@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Lane } from "../classifier/taxonomy";
 import { CLASSIFIER_VERSION } from "../classifier/version";
-import { NO_HOUSEHOLD } from "../household/patterns";
+import { compileHousehold, NO_HOUSEHOLD } from "../household/patterns";
 import { FACTS_VERSION } from "../ingest/factsVersion";
 import { PARSER_VERSIONS } from "../ingest/parsers/index";
 import { groupFor } from "../ledger/loadLedger";
@@ -28,6 +28,8 @@ function makeBook(opts: {
   matches?: { id: string; status?: string; differenceCents?: number; rowIds: string[] }[];
   stubs?: BookStub[];
   documents?: BookDocument[];
+  household?: Book["household"];
+  statements?: Book["statements"];
   decisions?: Book["decisions"];
   classifiedWith?: number | null;
   today?: string;
@@ -74,7 +76,7 @@ function makeBook(opts: {
     horizon: { cashFlow: lastDay, netWorth: lastDay },
     ledger: { accounts: ledgerAccounts, mergeDate: "2024-12-01", completeThrough: lastDay, firstDay },
     accounts,
-    statements: [],
+    statements: opts.statements ?? [],
     rows,
     rowById,
     stubs: opts.stubs ?? [],
@@ -84,7 +86,7 @@ function makeBook(opts: {
     documents: opts.documents ?? [],
     decisions: opts.decisions ?? emptyDecisions,
     classifiedWith: opts.classifiedWith === undefined ? CLASSIFIER_VERSION : opts.classifiedWith,
-    household: NO_HOUSEHOLD,
+    household: opts.household ?? NO_HOUSEHOLD,
     classifiedWithHousehold: null,
     taxProfile: { version: 1, persons: [{ id: "pat", name: "Pat", match: ["PAT"] }], dependents: [], accountOwners: {}, accountKinds: {}, qualifiedDividendShare: 1, moneyMarketUsGovShare: 0, mfsDependentClaimant: "AUTO", years: {} },
     taxDocs: null,
@@ -234,6 +236,37 @@ describe("everything was read by the current code", () => {
   it("reports facts read by an older extractor", () => {
     const b = makeBook({ accounts: [bank(), card()], matches: paired, documents: [doc("vanguard-brokerage", { factsVersion: FACTS_VERSION - 1 })] });
     expect(findings(b, "ledger.freshness").map((f) => f.id)).toEqual([`ledger.freshness:facts:v${FACTS_VERSION}`]);
+  });
+
+  describe("an institution on nobody's US return (household.json notTaxReported)", () => {
+    // Not the compiled fingerprint: these rows were filed with no household file.
+    const household = { ...NO_HOUSEHOLD, notTaxReported: compileHousehold({ version: 1, notTaxReported: ["Example Brokerage Canada"] }).notTaxReported };
+    const foreign = { id: "foreign", name: "Canadian margin ••4321", subtype: "BROKERAGE", institution: "Example Brokerage Canada", idents: ["4321"], segs: [{ start: "2025-01-01", end: "2025-03-31", open: 70_000, close: 70_000 }] };
+    const old = doc("questrade", { institution: "Example Brokerage Canada", parserVersion: 0 });
+    const statement = { id: "st", accountId: "foreign", documentId: old.id, documentTitle: "s.pdf", importedAt: "2025-04-01T00:00:00.000Z", status: "COMMITTED", isSummary: false, periodStart: "2025-01-01", periodEnd: "2025-03-31", deltaCents: 0, printed: { openingCents: 70_000, closingCents: 70_000, growthCents: 0, feesCents: 0 } } as Book["statements"][number];
+    const make = (h?: Book["household"], documents: BookDocument[] = []) => makeBook({ accounts: [bank(), card(), foreign], matches: paired, household: h, documents, statements: [statement] });
+    const taxes = (b: Book) => taxBlockers(b, 2025).filter((f) => f.check === "tax.brokerage-coverage" || f.check === "ledger.freshness").map((f) => f.check);
+
+    it("needs no investment income figures", () => {
+      expect(taxes(make())).toEqual(["tax.brokerage-coverage"]);
+      expect(taxes(make(household))).toEqual([]);
+    });
+
+    it("withholds net worth and its own cash flow, never taxes, while read by an older parser", () => {
+      expect(taxes(make(undefined, [old]))).toContain("ledger.freshness");
+      const b = make(household, [old]);
+      expect(findings(b, "ledger.freshness")).toHaveLength(1);
+      expect(taxes(b)).toEqual([]);
+      const q = { from: "2025-02-01", to: "2025-02-28" };
+      expect(netWorthBlockers(b, q.from, q.to).map((f) => f.check)).toContain("ledger.freshness");
+      expect(blockersFor(b, { affects: "CASH_FLOW", ...q }).map((f) => f.check)).toContain("ledger.freshness");
+    });
+
+    it("withholds no taxes for figures from an older extractor, unless a taxed account's are too", () => {
+      const stale = { ...old, parserVersion: PARSER_VERSIONS["questrade"]!, factsVersion: FACTS_VERSION - 1 };
+      expect(taxes(make(household, [stale]))).toEqual([]);
+      expect(taxes(make(household, [stale, doc("vanguard-brokerage", { factsVersion: FACTS_VERSION - 1 })]))).toEqual(["ledger.freshness"]);
+    });
   });
 
   it("withholds cash flow, pay and taxes (not net worth) until rows are filed by the current rules", () => {
