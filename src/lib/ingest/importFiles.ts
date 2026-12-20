@@ -42,12 +42,24 @@ export function commitOrder(a: ParsedDocument, b: ParsedDocument): number {
   );
 }
 
+// One import at a time in this process: two at once (a second click on Scan, or a scan while
+// the launch re-read runs) would both find a file new, and the slower one fail on it.
+// On globalThis: every route's bundle shares the one queue.
+const shared = globalThis as { __pfImports?: Promise<unknown> };
+
+/** Runs after any import already under way, so files that one commits are found as duplicates. */
+export function importStatementFiles(...args: Parameters<typeof importFiles>): ReturnType<typeof importFiles> {
+  const run = (shared.__pfImports ?? Promise.resolve()).then(() => importFiles(...args));
+  shared.__pfImports = run.catch(() => {});
+  return run;
+}
+
 /**
  * Parses every file first, then commits statements before summaries, oldest first, so
  * reissued cards chain onto their earlier account no matter what order files arrive in.
  * Runs the ledger-wide refresh once at the end if anything was imported.
  */
-export async function importStatementFiles(
+async function importFiles(
   db: PrismaClient,
   files: ImportFile[],
   opts: { review?: boolean; onProgress?: (p: ImportProgress) => void } = {},

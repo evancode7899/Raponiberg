@@ -1,10 +1,10 @@
 import { addDays } from "../../dates/isoDate.ts";
-import type { AccountSubtype, ParsedAccountSection, ParsedCheck, ParsedDocument, ParsedTransaction } from "../types.ts";
+import type { AccountSubtype, BrokerageFacts, ParsedAccountSection, ParsedCheck, ParsedDocument, ParsedTransaction } from "../types.ts";
 import { collapseSpaces, lines, parseMoney, parseMonthNameDate, trailingAmounts } from "../text.ts";
 
 export const QUESTRADE_PARSER_ID = "questrade";
 /** Bump when a change would read already-imported documents differently: they are read again on the next folder scan or launch. */
-export const VERSION = 1;
+export const VERSION = 2;
 
 export function detectQuestrade(text: string): boolean {
   return /Questrade, Inc\./.test(text) && /Balance changes/i.test(text) && /Current month FX rate/.test(text) && /Account #:/.test(text);
@@ -77,6 +77,49 @@ function readRates(text: string): { current: string; previous: string } {
   throw new Error("Questrade: FX rates not found");
 }
 
+type Changes = { openingCad: number; depositsCad: number; withdrawalsCad: number; changeCad: number; closingCad: number };
+
+/**
+ * The check for a month whose change in balance is printed as a dash though the balance
+ * moved, with no deposits or withdrawals printed: the "Money-weighted total return" for the
+ * month (its first column, "(1.3)" for -1.3%), on the opening balance, must make the change,
+ * to within the rounding of its one decimal. A deposit that went unprinted too would not
+ * count in the return, so it fails. Null when the case, or a return to check it with, isn't there.
+ */
+function unprintedChange(all: string[], c: Changes): ParsedCheck | null {
+  if (c.changeCad || c.depositsCad || c.withdrawalsCad || c.openingCad <= 0 || Math.abs(c.closingCad - c.openingCad) <= 1) return null;
+  const printed = all.map((l) => /^Money-weighted total return\D? (\()?(\d+)\.(\d)\)? /.exec(l)).find(Boolean);
+  if (!printed) return null;
+  const perMille = (printed[1] ? -1 : 1) * (Number(printed[2]) * 10 + Number(printed[3]));
+  return {
+    label: "Change in balance isn't printed: the month's printed return on the opening balance makes it (CAD)",
+    expectedCents: Math.round((c.openingCad * perMille) / 1000),
+    actualCents: c.closingCad - c.openingCad,
+    toleranceCents: Math.ceil(c.openingCad / 2000) + 1,
+  };
+}
+
+/**
+ * The Investment income table's year-to-date dividends and interest, combined in CAD: the
+ * last column, whichever columns the layout prints. It ends at its unlabeled total, before
+ * Investment expenses (margin interest paid, which is not income). Null when it isn't there.
+ */
+function readIncome(all: string[]): { dividends: number; interest: number } | null {
+  const at = all.findIndex((l) => l === "Investment income");
+  if (at < 0) return null;
+  const income = { dividends: 0, interest: 0 };
+  for (const l of all.slice(at + 1, at + 12)) {
+    const { values, rest } = trailingAmounts(l);
+    if (values.length < 4) continue;
+    const ytd = values.at(-1)!;
+    if (rest === "") return income.dividends + income.interest === ytd ? income : null;
+    if (/^Dividends?$/.test(rest)) income.dividends = ytd;
+    else if (rest === "Interest") income.interest = ytd;
+    else return null; // a kind of income this doesn't know
+  }
+  return null;
+}
+
 /**
  * Questrade (Canada) monthly account statements, in the current layout and the older one
  * (2019): one account per statement (TFSA, RRSP, margin...), holding CAD and USD, with
@@ -95,6 +138,13 @@ function readRates(text: string): { current: string; previous: string } {
  * read as PERIOD rows; dividends, trades, FX conversions and interest only move value
  * inside the account and stay in growth. Commissions, fees and "other transactions" (fees
  * not categorized elsewhere) are the account's fees.
+ *
+ * Some months print a dash for a change in balance that wasn't zero. The month's printed
+ * return then has to account for the change instead (see unprintedChange); if it doesn't,
+ * the rows don't add up and the statement is held.
+ *
+ * A taxable account's year-to-date dividends and interest are its tax figures, converted at
+ * this month's rate. Questrade prints no realized gains.
  *
  * Checks, all in CAD as printed: the Balance Changes rows add up; the Balances table and
  * the page-1 header agree with them; and the Cash table's CAD plus USD at each printed rate
@@ -136,7 +186,7 @@ export function parseQuestrade(text: string): ParsedDocument {
   const closingCad = changeRow(/^Closing balance /);
 
   const checks: ParsedCheck[] = [
-    { label: "Opening + deposits + withdrawals + change in balance = closing (CAD)", expectedCents: closingCad, actualCents: openingCad + depositsCad + withdrawalsCad + changeCad, toleranceCents: 1 },
+    unprintedChange(all, { openingCad, depositsCad, withdrawalsCad, changeCad, closingCad }) ?? { label: "Opening + deposits + withdrawals + change in balance = closing (CAD)", expectedCents: closingCad, actualCents: openingCad + depositsCad + withdrawalsCad + changeCad, toleranceCents: 1 },
   ];
   if (header.closing != null && header.opening != null) {
     checks.push({ label: "Page-1 current month balance = closing (CAD)", expectedCents: closingCad, actualCents: header.closing });
@@ -168,11 +218,11 @@ export function parseQuestrade(text: string): ParsedDocument {
 
   // Cash changes, current month combined column (the third value): commissions and fees.
   const cashChangesAt = all.findIndex((l) => l === "Cash changes");
-  const cashChange = (row: RegExp): number => {
+  const cashChange = (row: RegExp, column = 2): number => {
     if (cashChangesAt < 0) return 0;
     const l = all.slice(cashChangesAt, cashChangesAt + 25).find((x) => row.test(x));
     const v = l ? trailingAmounts(l).values : [];
-    return v.length === 6 ? v[2]! : 0;
+    return v.length === 6 ? v[column]! : 0;
   };
   const chargesCad = cashChange(/^Commission\S* /) + cashChange(/^Fees And Rebates /) + cashChange(/^Other transactions\S* /);
   const feesCad = Math.min(0, chargesCad);
@@ -186,6 +236,30 @@ export function parseQuestrade(text: string): ParsedDocument {
   flow(depositsCad, "Deposits");
   flow(withdrawalsCad, "Withdrawals");
   if (transactions.length) warnings.push(`${label}: deposits and withdrawals are read from the month's Balance Changes total, dated at the period end and converted at the statement's month-end rate`);
+
+  // ---- Tax figures of a taxable account, year to date ----
+  const brokerageFacts: BrokerageFacts[] = [];
+  if (subtype === "BROKERAGE") {
+    const earned = readIncome(all);
+    if (earned) checks.push({ label: "Investment income dividends = Cash changes dividends, year to date (CAD)", expectedCents: cashChange(/^Dividends\S* /, 5), actualCents: earned.dividends });
+    else warnings.push(`${label}: Investment income table not found, so its tax figures were not read`);
+    if (cashChange(/^Sales /)) warnings.push(`${label}: securities were sold — Questrade statements don't print realized gains, so they aren't counted until the tax slip`);
+    brokerageFacts.push({
+      accountNumber: number,
+      ownerLine: all[all.findIndex((l) => /^Account #: \d/.test(l)) - 1] ?? "",
+      kind: "TAXABLE",
+      periodStart,
+      periodEnd,
+      isYearEnd: false,
+      isChet: false,
+      endingValue: toUsd(closingCad, rate),
+      income: earned && { dividends: toUsd(earned.dividends, rate), interest: toUsd(earned.interest, rate), capGainDistShort: 0, capGainDistLong: 0, taxExempt: 0, taxDeferred: 0 },
+      realized: null,
+      incomeRows: [],
+      distributions: [],
+      contributionsYtd: null,
+    });
+  }
 
   const openingCents = toUsd(openingCad, prevRate);
   const closingCents = toUsd(closingCad, rate);
@@ -219,6 +293,7 @@ export function parseQuestrade(text: string): ParsedDocument {
     periodStart,
     periodEnd,
     sections: [section],
+    brokerageFacts,
     warnings,
   };
 }

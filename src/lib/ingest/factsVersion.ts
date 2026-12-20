@@ -25,10 +25,11 @@ export const FACT_PARSERS = [
   "vanguard-401k",
   "slavic-401k",
   "healthequity-hsa",
+  "questrade",
 ];
 
 /** Parsers that read pay stubs (their facts feed pay and taxes). */
 export const PAYSTUB_PARSERS = ["trinet-paystub", "vensure-paystub", "adp-paystub"];
 
 /** Parsers whose facts include year-to-date tax figures (they feed taxes, and dividends into cash flow). */
-export const TAX_FACT_PARSERS = ["fidelity-investment-report", "vanguard-brokerage"];
+export const TAX_FACT_PARSERS = ["fidelity-investment-report", "vanguard-brokerage", "questrade"];
