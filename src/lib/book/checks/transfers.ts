@@ -4,6 +4,7 @@ import { BILL_PAYMENTS } from "../../ingest/billContinuation.ts";
 import { LP_CAPITAL_PARSER_ID } from "../../ingest/parsers/lpCapitalStatement.ts";
 import { accountsByLast4, money, uncovered } from "../coverage.ts";
 import { accountRef, rowRefs } from "../findingKeys.ts";
+import { idlePayoffIds } from "../idleCards.ts";
 import type { Book, BookAccount, BookRow } from "../load.ts";
 import type { Collector } from "./collector.ts";
 
@@ -24,7 +25,7 @@ export function checkTransfers(book: Book, c: Collector) {
   const refs = rowRefs(book, (r) => r.lane === "TRANSFER" && !r.transferMatchId, (r) => r.lane === "TRANSFER");
   // Bank payments that paid off a card in a cycle it sent no statement for: the idle
   // window holds their other leg (see idleCards.ts).
-  const paidIdle = new Set(book.idle.proven.flatMap((w) => w.payoff.map((p) => p.transactionId)));
+  const paidIdle = idlePayoffIds(book.idle);
   for (const r of book.rows) {
     if (r.lane !== "TRANSFER") continue;
     if (r.transferMatchId || paidIdle.has(r.id)) {

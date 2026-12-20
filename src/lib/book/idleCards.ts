@@ -65,6 +65,12 @@ export type IdleWindow = {
 export type IdleRejection = { accountId: string; from: string; to: string; reason: string };
 export type IdleReport = { proven: IdleWindow[]; unproven: IdleRejection[] };
 
+/**
+ * The bank payments that paid off a card in a cycle it sent no statement for. The idle window
+ * is their other leg, so no statement will ever show one: they aren't waiting for a pair.
+ */
+export const idlePayoffIds = (idle: IdleReport): Set<string> => new Set(idle.proven.flatMap((w) => w.payoff.map((p) => p.transactionId)));
+
 const upper = (s: string | null) => (s ?? "").trim().toUpperCase();
 
 /** The card's issuer when it skips idle statements (SKIPS_IDLE_STATEMENTS), else undefined. */

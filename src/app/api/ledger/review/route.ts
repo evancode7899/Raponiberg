@@ -1,5 +1,6 @@
 import { checkApiAuth } from "@/lib/auth/checkApiSecret";
-import { dataStamp, stampTag } from "@/lib/book/cache";
+import { dataStamp, getBook, stampTag } from "@/lib/book/cache";
+import { idlePayoffIds } from "@/lib/book/idleCards";
 import { prisma } from "@/lib/db";
 import { computeMatches } from "@/lib/transfers/runMatching";
 import { NextRequest, NextResponse } from "next/server";
@@ -27,8 +28,10 @@ const txnSelect = {
  * Everything that wants a human decision:
  *  - rows the classifier wasn't sure about (grouped by merchant, so one answer can
  *    teach every row from that merchant);
- *  - transfer legs with no partner yet, ambiguous pairings, and near-miss pairings
- *    (e.g. a rollover that lost a fee in transit) offered for confirmation.
+ *  - transfer legs with no partner yet (not the payoff of a card that sent no statement
+ *    for the cycle: the Book proves where that went, and no partner will come), ambiguous
+ *    pairings, and near-miss pairings (e.g. a rollover that lost a fee in transit) offered
+ *    for confirmation.
  */
 export async function GET(request: NextRequest) {
   if (!checkApiAuth(request)) {
@@ -36,7 +39,7 @@ export async function GET(request: NextRequest) {
   }
   // The stamp of the data read, taken before reading it: the rows' amounts (row proofs) clear only against the sweep of this data.
   const stamp = dataStamp();
-  const [needsReview, unmatched, { result }] = await Promise.all([
+  const [needsReview, unpaired, { result }, book] = await Promise.all([
     prisma.transaction.findMany({
       where: { needsReview: true, statementImport: { isSummary: false } },
       orderBy: [{ amountCents: "asc" }],
@@ -49,7 +52,10 @@ export async function GET(request: NextRequest) {
       select: txnSelect,
     }),
     computeMatches(prisma),
+    getBook(prisma, stamp),
   ]);
+  const paidOff = idlePayoffIds(book.idle);
+  const unmatched = unpaired.filter((r) => !paidOff.has(r.id));
 
   const ids = [...new Set([...result.ambiguous.flat(), ...result.suggestions.flatMap((s) => s.legIds)])];
   const rows = await prisma.transaction.findMany({ where: { id: { in: ids } }, select: txnSelect });
