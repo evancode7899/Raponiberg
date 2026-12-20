@@ -69,6 +69,24 @@ export type CommitResult =
 
 class OverlapError extends Error {}
 
+/** The refusal for a document that is already on file, by its bytes or by what it says; null when it's new. */
+async function alreadyImported(db: PrismaClient, fileHash: string, contentFingerprint: string): Promise<Extract<CommitResult, { ok: false }> | null> {
+  const byFile = await db.sourceDocument.findUnique({ where: { fileHash } });
+  if (byFile) {
+    return { ok: false, reason: "DUPLICATE_FILE", message: `This exact file is already imported (${byFile.title}).`, existingDocumentId: byFile.id };
+  }
+  const byContent = await db.sourceDocument.findUnique({ where: { contentFingerprint } });
+  if (byContent) {
+    return {
+      ok: false,
+      reason: "DUPLICATE_CONTENT",
+      message: `Same content as an already-imported file (${byContent.originalFileName ?? byContent.title}).`,
+      existingDocumentId: byContent.id,
+    };
+  }
+  return null;
+}
+
 const STATEMENT_TYPE: Record<ParsedAccountSection["kind"], StatementType> = {
   CHECKING: "BANK",
   SAVINGS: "BANK",
@@ -95,19 +113,8 @@ export async function commitDocument(db: PrismaClient, input: CommitInput): Prom
   const fileHash = hashFile(input.fileBytes);
   const fingerprint = contentFingerprint(doc, input.sourceText);
 
-  const byFile = await db.sourceDocument.findUnique({ where: { fileHash } });
-  if (byFile) {
-    return { ok: false, reason: "DUPLICATE_FILE", message: `This exact file is already imported (${byFile.title}).`, existingDocumentId: byFile.id };
-  }
-  const byContent = await db.sourceDocument.findUnique({ where: { contentFingerprint: fingerprint } });
-  if (byContent) {
-    return {
-      ok: false,
-      reason: "DUPLICATE_CONTENT",
-      message: `Same content as an already-imported file (${byContent.originalFileName ?? byContent.title}).`,
-      existingDocumentId: byContent.id,
-    };
-  }
+  const duplicate = await alreadyImported(db, fileHash, fingerprint);
+  if (duplicate) return duplicate;
 
   const autoCommit = input.autoCommit ?? true;
   const [ctx, categoryIds, { persons }] = await Promise.all([loadClassifyContext(db), ensureCategories(db), loadTaxProfile(db)]);
@@ -350,6 +357,12 @@ export async function commitDocument(db: PrismaClient, input: CommitInput): Prom
     if (link) writeAuditHead(link);
   } catch (e) {
     if (e instanceof OverlapError) return { ok: false, reason: "OVERLAP", message: e.message };
+    // Another import (the bulk importer, in its own process) committed the same document
+    // after the check above: the unique index refused this copy, so it's a duplicate.
+    if ((e as { code?: string }).code === "P2002") {
+      const beaten = await alreadyImported(db, fileHash, fingerprint);
+      if (beaten) return beaten;
+    }
     throw e;
   }
 
