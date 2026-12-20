@@ -56,7 +56,7 @@ export function checkTaxCoverage(book: Book, c: Collector) {
         title: `${a.name}: no ${y} investment income figures`,
         detail:
           facts.length === 0
-            ? `None of this account's statements carry tax figures the app can read (only Fidelity and Vanguard brokerage statements are read for dividends, interest and gains today).`
+            ? `None of this account's statements carry tax figures the app can read (only Fidelity, Vanguard and Questrade brokerage statements are read for dividends, interest and gains today).`
             : `No statement dated in ${y} prints its year-to-date income.`,
         fix: facts.length === 0 ? `Reading ${a.institution ?? "this institution"}'s tax figures needs extractor support — ask Claude to add it.` : `Download the ${y} statements (ideally the year-end report).`,
         scope: { accountId: a.id, from: `${y}-01-01`, to: `${y}-12-31`, affects: ["TAX"] },
