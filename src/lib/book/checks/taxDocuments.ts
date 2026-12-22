@@ -28,7 +28,8 @@ export function checkTaxDocuments(book: Book, c: Collector) {
     const docs = yearDocs(book.taxDocs, year, book.taxProfile.persons);
     if (!docs.w2s.length && !docs.brokerage.length && !docs.ints.length && !docs.k1s.length && !docs.federal && !docs.ct) continue;
     const report = buildTaxReport(book, year, { estimatePriorYear: false });
-    if (report.blocked) continue;
+    // Last year short of its December statements: its forms cover a whole year the ledger doesn't yet.
+    if (report.blocked || report.inProgress) continue;
     // Statements never print the qualified share of dividends: the ledger side of that line
     // is the app's estimate, so it's no contradiction (the Filed return tab still shows it).
     for (const s of documentTies(report, docs).filter((x) => !/qualified dividends/.test(x.label))) {

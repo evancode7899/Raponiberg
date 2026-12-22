@@ -1,10 +1,10 @@
-import { AUDIT_ACTOR_APP, logAuditEvent } from "@/lib/audit/logAuditEvent";
 import { checkApiAuth } from "@/lib/auth/checkApiSecret";
 import { cachedBuilt, jsonBody } from "@/lib/book/cache";
 import { buildInvestments } from "@/lib/book/reports/investments";
 import { prisma } from "@/lib/db";
 import { loadProfileSettings } from "@/lib/profile/settings";
 import { INVESTMENT_SETTINGS_KEY, normalizeInvestmentSettings } from "@/lib/investments/settings";
+import { putDocument } from "@/lib/savedDocument";
 import { loadJsonSetting, saveJsonSetting } from "@/lib/settingsStore";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -29,16 +29,12 @@ export async function PUT(request: NextRequest) {
   if (!checkApiAuth(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const body = await request.json().catch(() => null);
-  if (!body || typeof body !== "object") {
-    return NextResponse.json({ error: "Expected an investment settings object" }, { status: 400 });
-  }
-  const before = await loadJsonSetting(prisma, INVESTMENT_SETTINGS_KEY, normalizeInvestmentSettings);
-  const saved = await saveJsonSetting(prisma, INVESTMENT_SETTINGS_KEY, body, normalizeInvestmentSettings);
-  await logAuditEvent({
-    action: "investment_settings_updated",
-    actor: AUDIT_ACTOR_APP, before, after: saved,
-    payload: { securities: Object.keys(saved.securities).length, target: saved.target != null },
+  return putDocument(request, {
+    key: INVESTMENT_SETTINGS_KEY,
+    what: "Your investment settings",
+    needs: { securities: "map" },
+    load: () => loadJsonSetting(prisma, INVESTMENT_SETTINGS_KEY, normalizeInvestmentSettings),
+    save: (body) => saveJsonSetting(prisma, INVESTMENT_SETTINGS_KEY, body, normalizeInvestmentSettings),
+    audit: (saved) => ({ action: "investment_settings_updated", payload: { securities: Object.keys(saved.securities).length, target: saved.target != null } }),
   });
-  return NextResponse.json(saved);
 }

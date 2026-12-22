@@ -127,7 +127,7 @@ export function ValueTab({ ctx }: { ctx: CarCtx }) {
                     <th className={table.thR}>Trade-in</th>
                     <th className={table.thR}>Gap</th>
                     <th className={table.th}>Source</th>
-                    <th className={table.th} />
+                    <td className={table.th} />
                   </tr>
                 </thead>
                 <tbody>

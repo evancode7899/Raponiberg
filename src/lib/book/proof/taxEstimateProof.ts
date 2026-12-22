@@ -18,9 +18,10 @@ import {
 import type { TaxAuthority } from "../../tax/facts/payments.ts";
 import { ZERO_AMOUNTS, type PayrollAmounts } from "../../tax/facts/payroll.ts";
 import { asFiled } from "../../tax/filedCheck.ts";
+import { interestShare } from "../../tax/taxReportParts.ts";
 import { FILING_STATUS_LABEL, TAX_YEARS, taxYearParams, type TaxYearParams } from "../../tax/params.ts";
 import { returnSchedules } from "../../tax/schedules.ts";
-import { taxBlockers, taxYearThrough } from "../blockers.ts";
+import { taxBlockers, taxYearInProgress, taxYearThrough } from "../blockers.ts";
 import type { Book, BookRow } from "../load.ts";
 import { personPayYear } from "../pay.ts";
 import type { CheckId } from "../types.ts";
@@ -430,7 +431,7 @@ function bankInterestLines(x: X, p: PersonReport): ChainLine[] {
       ln(
         "+",
         `${b.name}${b.doc ? " (1099-INT)" : `: interest ${x.d.year}-01-01 – ${bi.through}`}`,
-        b.cents * share,
+        interestShare(b, p.id, x.report.people),
         "proven",
         b.doc ? `Read off ${b.doc.file}; it replaces the ledger's interest for the account.` : `${rows.length} interest row${rows.length === 1 ? "" : "s"} on the bank statements, ${money(b.cents)} in all.${share < 1 ? ` A joint account: split evenly, ${Math.round(share * 100)}% each.` : ""}`,
         b.accountId && !b.doc
@@ -439,7 +440,7 @@ function bankInterestLines(x: X, p: PersonReport): ChainLine[] {
       ),
     );
   }
-  const own = parts.reduce((t, b) => t + b.cents * (b.ownerId === "JOINT" ? 1 / n : 1), 0);
+  const own = parts.reduce((t, b) => t + interestShare(b, p.id, x.report.people), 0);
   const runs = x.pick === "projected" && bi.factor !== 1;
   const value = Math.round(runs ? own * bi.factor : own);
   if (runs) sub.push(ln("×", `Run to December 31 (365 ÷ ${Math.round(365 / bi.factor)} days through ${bi.through})`, { ratio: bi.factor }, "estimate"));
@@ -903,9 +904,9 @@ function explain(x: X, key: EstimateKey): ChainLine[] {
 
 // ---------------------------------------------------------------- the proof
 
-/** The page's report for the year, built as api/tax builds it: the forecast's link for the year in progress. */
+/** The page's report for the year, built as api/tax builds it: the forecast's link for a year in progress. */
 async function reportFor(ctx: ProofContext, year: number) {
-  const current = Number(ctx.book.today.slice(0, 4)) === year;
+  const current = taxYearInProgress(ctx.book, year);
   return perBook(ctx, `tax-report|${year}`, async () => {
     const forecast = current ? (await loadForecast(ctx.db, ctx.book)).forecast : null;
     return buildTaxReport(ctx.book, year, { forecast: forecast ? taxLink(forecast) : null });
@@ -944,7 +945,7 @@ export async function buildTaxEstimateProof(ctx: ProofContext, d: TaxEstimateDes
     };
   }
 
-  const isCurrent = report.isCurrentYear;
+  const isCurrent = report.inProgress;
   const forecastNote: ProofEstimate[] =
     isCurrent && d.basis !== "ytd"
       ? [{ id: `tax-estimate:projected:${d.year}`, title: `${d.year} is projected to December 31`, detail: "Paychecks after the latest stub, the forecast's bonuses, and dividends and interest run to year end are estimates (the W-4 / prepayment plan). Realized gains aren't projected." }]
@@ -1020,7 +1021,7 @@ export async function buildTaxEstimateProof(ctx: ProofContext, d: TaxEstimateDes
     cols,
     people: col.incomes.map((i) => report.people.find((p) => p.id === i.id)!),
     pick: d.basis === "ytd" ? "ytd" : "projected",
-    finished: Number(book.today.slice(0, 4)) > d.year,
+    finished: !isCurrent && Number(book.today.slice(0, 4)) > d.year,
     through,
     blocks: [],
     rows: [],

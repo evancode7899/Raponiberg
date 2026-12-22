@@ -304,7 +304,7 @@ export function ReceiptsTab({
                   </th>
                   <SortTh k="amount" label="Amount" sort={sort} toggle={toggleSort} right />
                   <th className={table.th}>Status</th>
-                  <th className={table.th} />
+                  <td className={table.th} />
                 </tr>
               </thead>
               <tbody>

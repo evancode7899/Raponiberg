@@ -1,6 +1,7 @@
 "use client";
 
 import { NotFigure } from "@/components/ui/kit";
+import { useUnsaved } from "@/components/ui/unsaved";
 import { btn, Callout, Card, Field, inputCls, Segmented } from "@/components/ui/kit";
 import { carName, newId, type Car, type RentParking } from "@/lib/car/settings";
 import { useState } from "react";
@@ -20,6 +21,7 @@ export function SetupTab({ ctx }: { ctx: CarCtx }) {
     setD(pick(s));
   }
   const dirty = JSON.stringify(d) !== JSON.stringify(pick(s));
+  useUnsaved(dirty, "the car", "tab");
   const v = d.vehicle;
   const p = d.purchase;
   const pl = d.plan;

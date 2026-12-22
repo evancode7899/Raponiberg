@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import type { PrismaClient } from "@prisma/client";
-import { backupRoot, createBackup, listSnapshots, type BackupDb, type BackupResult } from "./backup.ts";
+import { ALREADY_RUNNING, backupRoot, createBackup, listSnapshots, type BackupDb, type BackupResult } from "./backup.ts";
 
 /**
  * The server's side of the backups: one backup at a time, the outcome of the last one for
@@ -85,7 +85,17 @@ export type BackupStatus = {
   latest: { name: string; createdAt: string; reason: string; bytes: number; files: number; statements: number; host: string } | null;
   snapshots: number;
   error: string | null;
+  /** Why the automatic backups aren't working, for the Dashboard; null when they are, or when this server makes none. */
+  problem: string | null;
 };
+
+/** Another backup holding the lock is a backup at work, not a failure. */
+export function backupProblem(s: { auto: boolean; root: string | null; last: { ok: boolean; error?: string } | null }, env: Record<string, string | undefined> = process.env): string | null {
+  if (!s.auto) return null;
+  if (!s.root) return env.STATEMENTS_DIR?.trim() ? "The folder that holds the statements and the backups can't be found, so nothing is being backed up." : null;
+  if (s.last && !s.last.ok && s.last.error !== ALREADY_RUNNING) return `The last backup failed: ${s.last.error}`;
+  return null;
+}
 
 /** What Settings › Data shows. */
 export function backupStatus(): BackupStatus {
@@ -99,6 +109,7 @@ export function backupStatus(): BackupStatus {
     error = e instanceof Error ? e.message : String(e);
   }
   const latest = snaps[0];
+  const last: BackupStatus["last"] = s.last ? { at: s.last.at, reason: s.last.reason, ok: s.last.ok, ...(s.last.ok ? { status: s.last.result.status } : { error: s.last.error }) } : null;
   return {
     root: found?.root ?? null,
     source: found?.source ?? null,
@@ -106,7 +117,7 @@ export function backupStatus(): BackupStatus {
     auto: s.auto,
     everyMinutes: AUTO_BACKUP_EVERY_MS / 60_000,
     running: s.running != null,
-    last: s.last ? { at: s.last.at, reason: s.last.reason, ok: s.last.ok, ...(s.last.ok ? { status: s.last.result.status } : { error: s.last.error }) } : null,
+    last,
     latest: latest
       ? {
           name: latest.name,
@@ -120,5 +131,6 @@ export function backupStatus(): BackupStatus {
       : null,
     snapshots: snaps.length,
     error,
+    problem: backupProblem({ auto: s.auto, root: found?.root ?? null, last }),
   };
 }

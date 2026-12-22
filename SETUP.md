@@ -38,7 +38,9 @@ npm run setup
 
 1. creates `.env` from `.env.example` if it's missing;
 2. restores the newest snapshot from `Backup` (the database, every decision file in
-   `data/`, and the stored statement PDFs) and sets `BACKUP_DIR` / `STATEMENTS_DIR` in `.env`;
+   `data/`, and the stored statement PDFs), sets `BACKUP_DIR` / `STATEMENTS_DIR` in `.env`,
+   and puts back the other folders and choices the old `.env` held (folders are found beside
+   the backup; secrets are never backed up, so set those again);
 3. brings the database up to the current schema (`npm run db:refresh`);
 4. turns on the privacy check before every `git push` (`.githooks/pre-push`);
 5. creates the **Raponiberg** shortcut on the Desktop.
@@ -90,8 +92,7 @@ Which version a copy follows is `UPDATE_CHANNEL` in `.env`:
 
 - `release` (the default, for everyone else): the newest release tag.
 - `main` (the maintainer's copy): every merged change, without waiting for a release.
-  **On a new computer, add `UPDATE_CHANNEL="main"` to `.env` after `npm run setup`**,
-  because `.env` isn't part of the backup.
+  A backup keeps this choice, so `npm run setup` on a new computer sets it again.
 
 A copy with commits of its own (customized) never updates itself.
 

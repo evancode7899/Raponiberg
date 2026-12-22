@@ -3,6 +3,8 @@
  * the made-up household. Refuses to run unless APP_PROFILE=demo, so it can never write
  * into the real ledger.
  *
+ * DEMO_THROUGH=2026-11 writes the statements through that month (default June 2026).
+ *
  * Usage (normally run by npm run demo): node scripts/demo-seed.ts
  */
 import { PrismaClient } from "@prisma/client";
@@ -16,7 +18,7 @@ if (!isDemo()) {
 const prisma = new PrismaClient();
 try {
   const started = Date.now();
-  const r = await seedDemo(prisma);
+  const r = await seedDemo(prisma, { through: process.env.DEMO_THROUGH?.trim() || undefined });
   console.log(`Demo data: ${r.documents} documents, ${r.transactions} transactions (${((Date.now() - started) / 1000).toFixed(1)}s).`);
 } catch (e) {
   console.error(e instanceof Error ? e.message : e);

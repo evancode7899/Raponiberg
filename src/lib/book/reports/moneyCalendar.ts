@@ -1,5 +1,4 @@
 import { filingDate } from "../../dates/taxDates.ts";
-import { usd0 } from "../../formatMoney.ts";
 import type { TaxReport, TaxReportBlocked } from "../../tax/buildTaxReport.ts";
 import { estimateColumns, lineValue, type EstimateKey } from "../../tax/estimateLines.ts";
 import type { AccountLimitsDescriptor } from "../proof/accountLimitsProof.ts";
@@ -31,6 +30,8 @@ export type CalendarItem = {
   kind: CalendarKind;
   title: string;
   detail: string;
+  /** What filling the room takes from each paycheck left (a 401(k)), drawn after the detail with its own proof. */
+  pace?: { cents: number; paychecks: number; proof: ProofDescriptor };
   /** The amount to act on. A tax balance is signed: owed is positive, a refund negative. Null: nothing to show. */
   cents: number | null;
   /** An amount per paycheck (a W-4 change), not one payment. */
@@ -79,8 +80,8 @@ export function buildMoneyCalendar(today: string, years: CalendarYear[]): MoneyC
       if (kind === "match" && p) {
         items.push({ ...base, id: `${year}-${s.id}`, date: yearEnd, detail: `Deferrals go through payroll, so only paychecks before December 31 count. ${s.benefit}`, proof: null });
       } else if (kind === "k401" && p) {
-        const per = p.k401.perPaycheckToMax && p.remainingPaychecks ? ` That's ${usd0(p.k401.perPaycheckToMax)} more per paycheck over the ${p.remainingPaychecks} left.` : "";
-        items.push({ ...base, id: `${year}-${s.id}`, date: yearEnd, detail: `Through payroll only, by the last paycheck of the year.${per}`, proof: limit({ account: "k401", personId: p.id, figure: "room" }) });
+        const pace = p.k401.perPaycheckToMax && p.remainingPaychecks ? { cents: p.k401.perPaycheckToMax, paychecks: p.remainingPaychecks, proof: limit({ account: "k401", personId: p.id, figure: "per-paycheck" }) } : null;
+        items.push({ ...base, id: `${year}-${s.id}`, date: yearEnd, detail: "Through payroll only, by the last paycheck of the year.", ...(pace ? { pace } : {}), proof: limit({ account: "k401", personId: p.id, figure: "room" }) });
       } else if (kind === "hsa" && p) {
         const shared = accounts.household.hsaFamilyShared ? " Family coverage: both of you share one limit, so this room and your spouse's overlap." : "";
         items.push({
@@ -118,7 +119,7 @@ export function buildMoneyCalendar(today: string, years: CalendarYear[]): MoneyC
       continue;
     }
     const plan = tax.plan;
-    if (tax.isCurrentYear) {
+    if (tax.inProgress) {
       const per = plan.federal.perPaycheckForSafeHarbor;
       if (per && plan.remainingPaychecks > 0) {
         items.push({
@@ -170,7 +171,7 @@ export function buildMoneyCalendar(today: string, years: CalendarYear[]): MoneyC
           year,
           kind: "tax",
           title: `${name} Q${x.quarter} estimated tax`,
-          detail: `Brings what's paid in to ${quarters[x.quarter]} of the year's safe-harbor payment by this date, withholding counted as paid evenly through the year${state === "federal" && tax.isCurrentYear ? ", unless raising withholding covers it first" : ""}.${i === 0 && x.quarter > 1 ? " It includes anything earlier dates missed: paying it stops the penalty on them from growing, but doesn't undo the days since." : ""} An estimate, not advice.`,
+          detail: `Brings what's paid in to ${quarters[x.quarter]} of the year's safe-harbor payment by this date, withholding counted as paid evenly through the year${state === "federal" && tax.inProgress ? ", unless raising withholding covers it first" : ""}.${i === 0 && x.quarter > 1 ? " It includes anything earlier dates missed: paying it stops the penalty on them from growing, but doesn't undo the days since." : ""} An estimate, not advice.`,
           cents: x.cents,
           proof: null,
           href: "/taxes",

@@ -112,7 +112,9 @@ export function BridgePanel({ change }: { change: Briefing["change"] }) {
         <thead>
           <tr>
             <th className={grid.th}>Step</th>
-            <th className={`${grid.th} w-[18%]`} aria-label="Waterfall" />
+            <th className={`${grid.th} w-[18%]`}>
+              <span className="sr-only">Waterfall</span>
+            </th>
             <th className={grid.th}>Amount</th>
             <th className={grid.th}>Average</th>
           </tr>

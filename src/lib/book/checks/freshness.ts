@@ -53,7 +53,7 @@ export function checkFreshness(book: Book, c: Collector) {
       status: "FAIL",
       title: `${docs.length} document(s) were read by an older ${parserId} parser`,
       detail: `They were read by version ${Math.min(...docs.map((d) => d.parserVersion))} of the parser; the app now has version ${current}, which reads them differently: ${titles(docs)}.`,
-      fix: "Click Scan statements folder (Statements → Import) or restart the app: they're read again from the statements folder, keeping your decisions and exceptions. A file no longer in the folder has to be put back first.",
+      fix: "Click Scan statements folder (Statements → Import) or restart the app: they're read again from the statements folder, keeping your decisions and exceptions. A file no longer in the folder has to be put back first. If the scan says a new reading was refused, the earlier one is kept: ask Claude to look at that statement.",
       scope: { ...span(docs), affects: untaxed ? ["NET_WORTH"] : affects(parserId) },
       ...(accountIds.length ? { extraScopes: accountIds.map((accountId): FindingScope => ({ accountId, ...span(docs), affects: ["CASH_FLOW"] })) } : {}),
     });

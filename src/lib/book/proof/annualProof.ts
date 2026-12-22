@@ -6,7 +6,7 @@ import { rollTotalValue, rollValue, type RollLine, type RollTotalLine } from "..
 import { monthReturn } from "../../ledger/netWorthReport.ts";
 import { buildAccountRollforwards, type AccountRollforward, type RollYear } from "../../profile/rollforwards.ts";
 import { BUCKETS, loadProfileSettings, type NetWorthBucket } from "../../profile/settings.ts";
-import type { BlockerQuery } from "../blockers.ts";
+import { ledgerYear, type BlockerQuery } from "../blockers.ts";
 import { accountIdForNumber, investmentIncomeByAccount } from "../investments.ts";
 import type { Book } from "../load.ts";
 import { personPayYear } from "../pay.ts";
@@ -823,7 +823,7 @@ function rollWindow(c: Ctx, year: number) {
 
 function rollforwardProof(c: Ctx, a: AccountRollforward, x: RollYear, ln: RollLine): Built {
   const { from, to } = rollWindow(c, x.year);
-  const describes = `${a.name} · ${ROLL_LABEL[ln]} · ${x.year === Number(c.book.today.slice(0, 4)) ? `${x.year} YTD` : x.year}`;
+  const describes = `${a.name} · ${ROLL_LABEL[ln]} · ${x.year === ledgerYear(c.book) ? `${x.year} YTD` : x.year}`;
   if (x.blockers.length) return withheld(describes, x.blockers, to);
   const base = { ...nwChecks(c, addDays(from, -1), to, [a.id]), through: to };
   const estimated = x.quality !== "EXACT";

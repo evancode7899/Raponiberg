@@ -127,6 +127,7 @@ export function DataPanel({ api, requiresDbSecret }: { api: Api; requiresDbSecre
             <input
               ref={importRef}
               type="file"
+              aria-label="Backup to restore (.db)"
               accept=".db,application/octet-stream,application/x-sqlite3"
               className="max-w-full text-xs text-muted file:mr-2 file:rounded-md file:border file:border-line-strong file:bg-surface-2 file:px-2.5 file:py-1 file:text-xs file:text-fg"
               onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}

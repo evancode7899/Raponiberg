@@ -1,9 +1,9 @@
-import { AUDIT_ACTOR_APP, logAuditEvent } from "@/lib/audit/logAuditEvent";
 import { checkApiAuth } from "@/lib/auth/checkApiSecret";
 import { jsonBody } from "@/lib/book/cache";
 import { cachedCardPerksAnswer } from "@/lib/cardPerks/page";
 import { CARD_PERKS_KEY, normalizeCardPerks } from "@/lib/cardPerks/settings";
 import { prisma } from "@/lib/db";
+import { putDocument } from "@/lib/savedDocument";
 import { loadJsonSetting, saveJsonSetting } from "@/lib/settingsStore";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -25,12 +25,12 @@ export async function PUT(request: NextRequest) {
   if (!checkApiAuth(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const body = await request.json().catch(() => null);
-  if (!body || typeof body !== "object") {
-    return NextResponse.json({ error: "Expected the card perks settings" }, { status: 400 });
-  }
-  const before = await loadJsonSetting(prisma, CARD_PERKS_KEY, normalizeCardPerks);
-  const saved = await saveJsonSetting(prisma, CARD_PERKS_KEY, body, normalizeCardPerks);
-  await logAuditEvent({ action: "card_perks_updated", actor: AUDIT_ACTOR_APP, before, after: saved, payload: { cards: Object.keys(saved.cards).length, pointValues: Object.keys(saved.pointValues).length } });
-  return NextResponse.json(saved);
+  return putDocument(request, {
+    key: CARD_PERKS_KEY,
+    what: "Your card choices",
+    needs: { cards: "map", pointValues: "map" },
+    load: () => loadJsonSetting(prisma, CARD_PERKS_KEY, normalizeCardPerks),
+    save: (body) => saveJsonSetting(prisma, CARD_PERKS_KEY, body, normalizeCardPerks),
+    audit: (saved) => ({ action: "card_perks_updated", payload: { cards: Object.keys(saved.cards).length, pointValues: Object.keys(saved.pointValues).length } }),
+  });
 }

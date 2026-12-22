@@ -54,7 +54,7 @@ export function TaxAccountsClient({ requiresApiSecret }: { requiresApiSecret: bo
 
   const save = async (s: RetirementSettings) => {
     try {
-      await api.call("/api/tax-accounts", { method: "PUT", json: s });
+      await api.call("/api/tax-accounts", { method: "PUT", json: s, base: data?.settings });
       load(year);
     } catch (e) {
       setError((e as Error).message);
@@ -122,7 +122,7 @@ function Accounts({ r }: { r: TaxAccountsReport }) {
   return (
     <>
       <StatGrid cols={4}>
-        <StatCell label="Pre-tax room left" value={usd0(pretaxRoom)} proof={lim(r, { account: "steps", figure: "room" }, pretaxRoom)} sub={r.isCurrentYear ? "401(k) and HSA, through December 31" : `${r.year}: the year is over`} />
+        <StatCell label="Pre-tax room left" value={usd0(pretaxRoom)} proof={lim(r, { account: "steps", figure: "room" }, pretaxRoom)} sub={r.inProgress ? "401(k) and HSA, through December 31" : `${r.year}: the year is over`} />
         <StatCell
           label="Tax it would save"
           value={saved == null ? "Unknown" : usd0(saved)}
@@ -287,6 +287,11 @@ function PersonCard({ p, r }: { p: PersonAccounts; r: TaxAccountsReport }) {
             }
           />
           <K401Pace r={r} p={p} used={k({ figure: "used" }, p.k401.total.ytd)} />
+          {p.hsa.coverage === "NONE" && !p.hsa.total.ytd && !p.hsa.total.projected ? (
+            <p className="text-xs">
+              <span className="font-medium text-fg">HSA</span> <span className="text-muted">· not eligible in {r.year}: no HSA-eligible health plan covers {p.name}.</span>
+            </p>
+          ) : (
           <Meter label={`HSA (${p.hsa.coverage === "NONE" ? "not eligible" : `${p.hsa.coverage.toLowerCase()} coverage${p.hsa.assumed ? ", assumed" : p.hsa.coverageSource === "PLAN" ? ", per the plan on file" : ""}`})`} used={p.hsa.total.ytd} projected={p.hsa.total.projected} limit={p.hsa.limit}
             proofs={{ used: h({ figure: "used" }, p.hsa.total.ytd), projected: h({ figure: "projected" }, p.hsa.total.projected), limit: h({ figure: "limit" }, p.hsa.limit) }}
             sub={
@@ -297,6 +302,7 @@ function PersonCard({ p, r }: { p: PersonAccounts; r: TaxAccountsReport }) {
               </>
             }
           />
+          )}
           <Meter
             label="IRA contributions (traditional + Roth)"
             used={p.ira.total}
@@ -370,8 +376,20 @@ function PersonCard({ p, r }: { p: PersonAccounts; r: TaxAccountsReport }) {
               {p.backdoor.pretaxIraCents > 0 ? <Badge tone="warn">pro-rata risk</Badge> : <Badge tone="pos">clean</Badge>}
             </div>
             <p className="text-muted">
-              Converted <Fig proof={b({ figure: "converted" }, p.backdoor.conversions)} cents={p.backdoor.conversions} /> on <Fig proof={b({ figure: "basis" }, p.backdoor.basis)} cents={p.backdoor.basis} /> of after-tax basis; ≈
-              <Fig proof={b({ figure: "taxable" }, p.backdoor.taxableConversion)} cents={p.backdoor.taxableConversion} /> taxable.{" "}
+              {p.backdoor.conversions > 0 ? (
+                <>
+                  Converted <Fig proof={b({ figure: "converted" }, p.backdoor.conversions)} cents={p.backdoor.conversions} /> on <Fig proof={b({ figure: "basis" }, p.backdoor.basis)} cents={p.backdoor.basis} /> of after-tax basis;{" "}
+                  {p.backdoor.taxableConversion > 0 ? (
+                    <>
+                      about <Fig proof={b({ figure: "taxable" }, p.backdoor.taxableConversion)} cents={p.backdoor.taxableConversion} /> of it is taxable.
+                    </>
+                  ) : (
+                    "none of it is taxable."
+                  )}
+                </>
+              ) : (
+                `No conversion to a Roth in ${r.year} so far.`
+              )}{" "}
               {p.backdoor.pretaxIraCents > 0
                 ? (
                     <>
@@ -382,10 +400,10 @@ function PersonCard({ p, r }: { p: PersonAccounts; r: TaxAccountsReport }) {
                           {a.name} <Fig proof={b({ figure: "pretax", item: a.name }, a.cents)} cents={a.cents} />
                         </span>
                       ))}
-                      ) on {r.isCurrentYear ? "the latest statement" : "December 31"} makes part of any conversion taxable — rolling it into the 401(k) before year end avoids that.
+                      ) on {r.inProgress ? "the latest statement" : "December 31"} makes part of any conversion taxable — rolling it into the 401(k) before year end avoids that.
                     </>
                   )
-                : `No pre-tax IRA money ${r.isCurrentYear ? "on the latest statements" : "on December 31"}, so conversions are taxed only on growth before converting.`}
+                : `No pre-tax IRA money ${r.inProgress ? "on the latest statements" : "on December 31"}, so conversions are taxed only on growth before converting.`}
             </p>
           </div>
           {p.notes.length > 0 && (
@@ -492,7 +510,7 @@ function K401Pace({ r, p, used }: { r: TaxAccountsReport; p: PersonAccounts; use
       </p>
       <div className="mt-1 h-12 w-full min-w-0" aria-hidden title="Deferred so far by paycheck, then the paychecks left at the regular deferral">
         <RechartsResponsive>
-          <LineChart data={data} margin={{ top: 2, right: 2, left: 2, bottom: 2 }}>
+          <LineChart accessibilityLayer={false} data={data} margin={{ top: 2, right: 2, left: 2, bottom: 2 }}>
             <YAxis hide domain={[0, Math.max(p.k401.limit, ...p.k401.fill.map((x) => x.cents))]} />
             <ReferenceLine y={p.k401.limit} stroke={chart.axisLine} strokeDasharray="3 3" />
             <Line dataKey="done" stroke={chart.lineBalance} strokeWidth={1.5} dot={false} isAnimationActive={false} connectNulls={false} />

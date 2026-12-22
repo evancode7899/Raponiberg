@@ -343,7 +343,7 @@ function Ledger({
         <table className={`${table.table} min-w-[520px]`}>
           <thead className={table.head}>
             <tr>
-              <th className={table.th} />
+              <td className={table.th} />
               <th className={table.thR}>{INVEST}</th>
               <th className={table.thR}>{PREPAY}</th>
               <th className={table.thR}>Difference</th>
@@ -381,7 +381,7 @@ function YearTable({ invest, prepay, H, defl, label }: { invest: PathSeries; pre
   months.push(H);
   return (
     <Card title="Year by year">
-      <WhatIf why="both paths year by year" className="max-h-[360px] overflow-auto">
+      <WhatIf why="both paths year by year" className="max-h-[360px] overflow-auto" scrolls>
         <table className={`${table.table} min-w-[720px]`}>
           <thead className={table.head}>
             <tr>

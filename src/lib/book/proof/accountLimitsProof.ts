@@ -399,7 +399,7 @@ function roomProof(r: TaxAccountsReport, d: AccountLimitsDescriptor, p: PersonAc
   const name = { k401: "401(k) deferrals", hsa: "HSA contributions", ira: "IRA contributions", chet: "CHET contributions", steps: "", backdoor: "" }[d.account];
   const lines: ChainLine[] = [
     { label: "Limit", value: { cents: limit }, source: "law", link: link("The limit", d, { figure: "limit" }) },
-    { op: "−", label: `${name}${proj ? " projected to Dec 31" : ` in ${r.year}`}`, value: { cents: counted }, source: proj && r.isCurrentYear ? "estimate" : "proven", link: link(name, d, { figure: proj ? "projected" : "used" }) },
+    { op: "−", label: `${name}${proj ? " projected to Dec 31" : ` in ${r.year}`}`, value: { cents: counted }, source: proj && r.inProgress ? "estimate" : "proven", link: link(name, d, { figure: proj ? "projected" : "used" }) },
     // Over the limit, the difference is shown as it is and room is zero: no step claims −$X is $0.
     ...(counted > limit
       ? ([
@@ -431,7 +431,7 @@ function excessProof(r: TaxAccountsReport, d: AccountLimitsDescriptor, p: Person
   const deferred = p.k401.total.projected;
   const x = p.k401.excessDeferral;
   const lines: ChainLine[] = [
-    { label: "401(k) deferrals across employers", value: { cents: deferred }, source: r.isCurrentYear ? "estimate" : "proven", link: link("401(k) deferrals", d, { figure: "projected" }) },
+    { label: "401(k) deferrals across employers", value: { cents: deferred }, source: r.inProgress ? "estimate" : "proven", link: link("401(k) deferrals", d, { figure: "projected" }) },
     { op: "−", label: "Limit", value: { cents: p.k401.limit }, source: "law", link: link("The limit", d, { figure: "limit" }) },
     { op: "=", label: "Over the limit", value: { cents: p.k401.excess }, source: "derived" },
   ];
@@ -569,7 +569,7 @@ function notedProof(book: Book, r: TaxAccountsReport, d: AccountLimitsDescriptor
         { cents: m.shortfall },
         [
           { label: "Deferral that earns the whole match", value: { cents: m.fullMatchDeferral }, source: "derived", link: { label: "How it's worked out", descriptor: at("k401", "match-deferral") } },
-          { op: "−", label: `Your deferrals at ${active?.employer ?? "the active employer"}, projected to Dec 31`, value: { cents: yours }, source: r.isCurrentYear ? "estimate" : "proven", link: { label: "Your deferrals", descriptor: at("k401", "projected", { employer: active?.employer, part: "employee" }) } },
+          { op: "−", label: `Your deferrals at ${active?.employer ?? "the active employer"}, projected to Dec 31`, value: { cents: yours }, source: r.inProgress ? "estimate" : "proven", link: { label: "Your deferrals", descriptor: at("k401", "projected", { employer: active?.employer, part: "employee" }) } },
           { op: "=", label: "Short of it (none once past it)", value: { cents: m.shortfall }, source: "derived" },
         ],
         sumCheck(m.shortfall, pos(m.fullMatchDeferral - yours), `${money(m.fullMatchDeferral)} − ${money(yours)}`),
@@ -620,7 +620,7 @@ function notedProof(book: Book, r: TaxAccountsReport, d: AccountLimitsDescriptor
       if (d.figure === "pretax") {
         const a = b.pretaxAccounts.find((x) => x.name === d.item);
         if (!a) return notFound(`${p.name}: no pre-tax IRA money in ${d.item}.`);
-        return one(`pre-tax IRA money in ${a.name}`, { cents: a.cents }, [{ label: `${a.name}, ${r.isCurrentYear ? "on its latest statement" : "on December 31"}`, value: { cents: a.cents }, source: "proven" }], same(a.cents, "As the IRA's statement prints it"));
+        return one(`pre-tax IRA money in ${a.name}`, { cents: a.cents }, [{ label: `${a.name}, ${r.inProgress ? "on its latest statement" : "on December 31"}`, value: { cents: a.cents }, source: "proven" }], same(a.cents, "As the IRA's statement prints it"));
       }
       return one(
         "taxable part of the conversions",
@@ -693,7 +693,7 @@ export function buildAccountLimitsProof(book: Book, inputs: AccountLimitsInputs,
     withheld: false,
     estimates: [],
     ...built,
-    through: built.through ?? (r.isCurrentYear ? r.today : `${r.year}-12-31`),
+    through: built.through ?? (r.inProgress ? r.today : `${r.year}-12-31`),
     today: book.today,
   };
 }

@@ -207,6 +207,18 @@ export function addAmounts(a: PayrollAmounts, b: PayrollAmounts): PayrollAmounts
   return out;
 }
 
+/**
+ * A person's share of one bank-interest part, in whole cents: all of their own account's, an even split of a
+ * joint one, an odd cent going to the first of them, so the shares always add up to the account's interest.
+ */
+export function interestShare(part: { ownerId: string; cents: number }, personId: string, people: { id: string }[]): number {
+  if (part.ownerId !== "JOINT") return part.ownerId === personId ? part.cents : 0;
+  const i = people.findIndex((p) => p.id === personId);
+  if (i < 0) return 0;
+  const each = Math.floor(part.cents / people.length);
+  return each + (i < part.cents - each * people.length ? 1 : 0);
+}
+
 export const sumW2 = (i: PersonIncome) => i.w2s.reduce((s, w) => s + w.box1Wages, 0);
 
 export function bumpWages(i: PersonIncome, cents: number): PersonIncome {
@@ -226,12 +238,14 @@ export function projectEmployers(
   params: TaxYearParams,
   expectedBonus: number,
   pay: PayForecast,
-  isCurrentYear: boolean,
+  inProgress: boolean,
   asOf: string,
   warnings: string[],
   name: string,
   basisFromForecast = false,
   notes: NoteBook = noteBook("tax"),
+  /** The year has no paycheck on file yet: `stubs` are the year before's, from the job still paying. */
+  openYear?: number,
 ): (PayrollProjection & { active: boolean })[] {
   const byEmployer = new Map<string, BookStub[]>();
   for (const s of stubs) byEmployer.set(s.employerKey, [...(byEmployer.get(s.employerKey) ?? []), s]);
@@ -239,17 +253,17 @@ export function projectEmployers(
   const groups = [...byEmployer.values()].sort((a, b) => latestOf(b).localeCompare(latestOf(a)));
   return groups.map((g, i) => {
     const active = i === 0;
-    const p = projectPayroll(g, params.federal, active ? { extraBonus: expectedBonus, basis: pay.paycheck, payThrough: pay.payThrough } : {});
+    const p = projectPayroll(g, params.federal, active ? { extraBonus: expectedBonus, basis: pay.paycheck, payThrough: pay.payThrough, openYear } : {});
     if (!active) return { ...p, active, remainingPayDates: [], projected: p.ytd, w2Projected: p.w2Ytd, extraBonus: 0 };
     const ageDays = (Date.parse(asOf) - Date.parse(p.latestPayDate)) / 86_400_000;
-    if (isCurrentYear && ageDays > 45) {
+    if (inProgress && ageDays > 45) {
       warnings.push(`${name}'s latest ${p.employer} pay stub is from ${p.latestPayDate}; upload newer stubs for a sharper projection.`);
     }
     // A latest paycheck far from the typical one (reduced hours, leave, a raise) moves the
     // whole forecast; say which one is being repeated so it can be switched.
     const latest = p.latestRegular?.amounts.gross ?? 0;
     const typical = p.typicalRegular?.amounts.gross ?? 0;
-    if (isCurrentYear && p.remainingPayDates.length && typical > 0 && Math.abs(latest - typical) / typical > 0.15) {
+    if (inProgress && p.remainingPayDates.length && typical > 0 && Math.abs(latest - typical) / typical > 0.15) {
       const where = basisFromForecast ? "on the Forecast page" : "under Inputs";
       warnings.push(
         notes.say((x) => {

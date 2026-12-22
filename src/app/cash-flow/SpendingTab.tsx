@@ -191,7 +191,7 @@ function Heatmap({ ctx, categories }: { ctx: Ctx; categories: string[] }) {
         <table className="w-full border-separate border-spacing-[2px] text-[11px]">
           <thead>
             <tr>
-              <th className="sticky left-0 bg-surface px-1 text-left font-medium text-muted" />
+              <td className="sticky left-0 bg-surface px-1 text-left font-medium text-muted" />
               {months.map((m) => (
                 <th key={m.start} className="whitespace-nowrap px-1 text-center font-medium text-muted">
                   <button type="button" className="hover:text-accent" title={`${m.label}: every figure, audited`} onClick={() => ctx.open({ kind: "month", start: m.start })} data-audit-drill={m.label}>
@@ -216,7 +216,8 @@ function Heatmap({ ctx, categories }: { ctx: Ctx; categories: string[] }) {
                         key={m.start}
                         title={`${c}, ${m.label}: ${usd0(v)}`}
                         className="num h-8 min-w-[3.25rem] cursor-pointer rounded-[3px] px-1 text-center hover:ring-2 hover:ring-focus"
-                        style={{ background: `color-mix(in oklab, ${chart.spending} ${Math.round(8 + a * 82)}%, transparent)`, color: a > 0.55 ? "#fff" : undefined }}
+                        // No darker than half: past that the page's own text stops reading on it in some themes.
+                        style={{ background: `color-mix(in oklab, ${chart.spending} ${Math.round(8 + a * 42)}%, transparent)` }}
                         onClick={() => ctx.open({ kind: "category", category: c })}
                       >
                         {v ? <ProofValue proof={ctx.proof("spending", [m], { category: c, shownCents: v })}>{usdCompact(v).replace(".0k", "k")}</ProofValue> : "—"}
@@ -258,7 +259,7 @@ function OneOffs({ ctx }: { ctx: Ctx }) {
       const oneOffs = { ...s.oneOffs };
       if (o.tagged) delete oneOffs[o.fingerprint];
       else oneOffs[o.fingerprint] = `${o.merchant} (${o.category})`;
-      await api.call("/api/profile/settings", { method: "PUT", json: { ...s, oneOffs } });
+      await api.call("/api/profile/settings", { method: "PUT", json: { oneOffs }, base: { oneOffs: s.oneOffs } });
       setError(null);
       ctx.reload();
     } catch (e) {

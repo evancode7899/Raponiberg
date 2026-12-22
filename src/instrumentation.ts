@@ -31,7 +31,11 @@ export async function register() {
     // even if the re-read failed; a re-read that imported anything has already done it.
     if (upkeep) void import("@/lib/ingest/importFiles")
       .then(({ rereadOutdatedStatements }) => rereadOutdatedStatements(prisma))
-      .then((n) => n > 0 && console.log(`Re-read ${n} statement(s) with updated parsers`))
+      .then(({ reread, failed }) => {
+        if (reread) console.log(`Re-read ${reread} statement(s) with updated parsers`);
+        // Each keeps its earlier reading, and Statements › Issues lists it.
+        for (const f of failed) console.error(`Re-reading ${f.fileName} failed, so its earlier reading was kept: ${f.message}`);
+      })
       .catch((e) => console.error("Re-reading outdated statements failed:", e instanceof Error ? e.message : e))
       .then(() => import("@/lib/ledger/maintenance"))
       .then(({ refreshOutdatedFactsOnLaunch }) => refreshOutdatedFactsOnLaunch(prisma))

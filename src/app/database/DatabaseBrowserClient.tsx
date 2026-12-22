@@ -182,7 +182,7 @@ export function DatabaseBrowserClient({ requiresDbSecret }: { requiresDbSecret: 
           }
         >
           {loadError && <ErrorNote>{loadError}</ErrorNote>}
-          <div className="app-scroll max-h-[70vh] overflow-auto rounded border border-line">
+          <div tabIndex={0} role="region" aria-label="Rows of the table" className="app-scroll max-h-[70vh] overflow-auto rounded border border-line">
             <table className="w-max min-w-full border-collapse text-left text-[11px]">
               <thead className="sticky top-0 z-10 bg-surface-2">
                 <tr className="border-b border-line-strong text-[10px] uppercase tracking-wide text-muted">

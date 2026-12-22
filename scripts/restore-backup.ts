@@ -1,6 +1,7 @@
 /**
  * Restores a snapshot from the OneDrive backup folder into this copy of the app: the
- * database, the decision files in data/ and the stored statement PDFs. The current data is
+ * database, the decision files in data/ and the stored statement PDFs, plus the settings
+ * .env doesn't have yet. The current data is
  * copied to data/backups/pre-restore_<time>/ first. Afterwards the database is brought up
  * to the current schema (the migrations of npm run db:refresh). The app must be stopped.
  *
@@ -18,6 +19,7 @@ import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
+import { readSavedSettings, settingsToRestore } from "../src/lib/backup/settings.ts";
 import { BACKUP_FOLDER_NAME, backupRoot, databaseFilePath, listSnapshots, restoreSnapshot, verifySnapshot } from "../src/lib/backup/backup.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -130,6 +132,10 @@ export async function restore(opts: RestoreOptions): Promise<"restored" | "none"
   const statements = process.env.STATEMENTS_DIR;
   const sibling = path.join(path.dirname(root), "Statements");
   if ((!statements || !existsSync(statements)) && existsSync(sibling)) env.STATEMENTS_DIR = sibling;
+  // Then the other settings the snapshot kept (lib/backup/settings.ts), where .env sets none.
+  const back = settingsToRestore(readSavedSettings(snapshot.dir), { ...process.env, ...env }, root);
+  Object.assign(env, back.values);
+  if (back.missing.length) console.log(`These were set before, but their folders or files aren't on this computer: ${back.missing.join(", ")}. Set them in .env if you still use them.`);
   if (Object.keys(env).length) {
     setEnvValues(ENV_FILE, env);
     console.log(`Set ${Object.keys(env).join(", ")} in .env`);

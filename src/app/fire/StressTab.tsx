@@ -139,7 +139,7 @@ function SequenceCard({ plan }: { plan: FireProps["f"]["plan"] }) {
         <table className={`${table.table} min-w-[30rem]`}>
           <thead className={table.head}>
             <tr>
-              <th className={table.th} />
+              <td className={table.th} />
               <th className={table.thR}>Income over the {s.spanYears} years, after tax</th>
               <th className={table.thR}>Years short of living cost</th>
               <th className={table.thR}>Net worth, {plan.horizonYear}</th>

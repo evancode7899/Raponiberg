@@ -4,7 +4,7 @@ import type { ScenariosBook } from "@/app/api/scenarios/route";
 import type { ScenariosFileBody } from "@/app/api/scenarios/file/route";
 import { BlockedNote } from "@/components/ledger/Blocked";
 import { ApiSecretField } from "@/components/ledger/LedgerBits";
-import { cachedResponse, useApi } from "@/components/ledger/useApi";
+import { cachedResponse, useApi, useSaveQueue } from "@/components/ledger/useApi";
 import { useChartPalette } from "@/components/shell/chartPalette";
 import { notify } from "@/components/ui/Feedback";
 import { ErrorNote, Loading, PageBody, WhatIf } from "@/components/ui/kit";
@@ -48,7 +48,7 @@ export function ScenariosClient({ requiresApiSecret, onEditBase }: { requiresApi
       .catch((e: Error) => setError(e.message));
   }, [api]);
 
-  const save = useCallback((file: ScenarioFile) => api.call<ScenarioFile>("/api/scenarios/file", { method: "PUT", json: file }), [api]);
+  const save = useSaveQueue(useCallback((file: ScenarioFile, base: ScenarioFile) => api.call<ScenarioFile>("/api/scenarios/file", { method: "PUT", json: file, base }), [api]));
 
   return (
     <PageBody>
@@ -65,29 +65,31 @@ export function ScenariosClient({ requiresApiSecret, onEditBase }: { requiresApi
   );
 }
 
-function Body({ fc, book, initial, buy, save, onEditBase }: { fc: ForecastData; book: ScenariosBook; initial: ScenarioFile; buy: Omit<BuyHome, "at">; save: (f: ScenarioFile) => Promise<ScenarioFile>; onEditBase: () => void }) {
+function Body({ fc, book, initial, buy, save, onEditBase }: { fc: ForecastData; book: ScenariosBook; initial: ScenarioFile; buy: Omit<BuyHome, "at">; save: (f: ScenarioFile, base: ScenarioFile) => Promise<ScenarioFile>; onEditBase: () => void }) {
   const seeds = fc.profile.seeds!;
   // The saved base case: the first column, and what a new scenario starts from.
   const TODAY_PLAN = fc.plan.base;
   const model = fc.plan.model;
   const [file, setFile] = useState(initial);
   const [selected, setSelected] = useState<string>(initial.compare[0] ?? initial.scenarios[0]?.id ?? TODAY);
-  const [status, setStatus] = useState<"saved" | "saving" | "error">("saved");
+  const [status, setStatus] = useState<"saved" | "saving" | { error: string }>("saved");
   const palette = useChartPalette();
 
   // Save a moment after the last edit (only what differs from what's on disk).
   const onDisk = useRef(JSON.stringify(initial));
+  const base = useRef(initial);
   useEffect(() => {
     const text = JSON.stringify(file);
     if (text === onDisk.current) return;
     setStatus("saving");
     const t = setTimeout(() => {
-      save(file)
-        .then(() => {
+      save(file, base.current)
+        .then((kept) => {
+          base.current = kept;
           onDisk.current = text;
           setStatus("saved");
         })
-        .catch(() => setStatus("error"));
+        .catch((e: Error) => setStatus({ error: e.message }));
     }, 600);
     return () => clearTimeout(t);
   }, [file, save]);
@@ -191,10 +193,11 @@ function Body({ fc, book, initial, buy, save, onEditBase }: { fc: ForecastData; 
     <>
       <p className="text-[12px] leading-snug text-muted">
         Each scenario is a whole plan beside the base case, on the same drivers and balances proven through <span className="text-fg-2">{dayLabel(seeds.start.asOf)}</span>; a new one starts as a copy of the base case. Only the base case drives the other pages; nothing here enters a proven figure.
-        <span className="ml-2 text-faint">{status === "saving" ? "saving…" : status === "error" ? "not saved: check the app is running" : "saved"}</span>
+        {typeof status === "object" ? <span role="alert" className="ml-2 text-neg">Not saved. {status.error}</span> : <span className="ml-2 text-faint">{status === "saving" ? "saving…" : "saved"}</span>}
       </p>
 
       <WhatIf why="Scenarios: alternatives to the base case" className="flex min-w-0 flex-col gap-3">
+        <h2 className="sr-only">Scenarios compared</h2>
         <div className="flex flex-wrap items-center gap-1" role="toolbar" aria-label="Scenarios">
           <Chip id={TODAY} name="Base case" color={colorOf(TODAY)} on={selected === TODAY} compared onSelect={() => setSelected(TODAY)} />
           {file.scenarios.map((s) => (
@@ -210,7 +213,7 @@ function Body({ fc, book, initial, buy, save, onEditBase }: { fc: ForecastData; 
         </div>
 
         <div className="grid min-w-0 gap-3 xl:grid-cols-[23rem_minmax(0,1fr)]">
-          <aside className="min-w-0 self-start rounded-md border border-line bg-surface">
+          <aside aria-label="The scenario" className="min-w-0 self-start rounded-md border border-line bg-surface">
             {current ? (
               <>
                 <div className="flex items-center gap-1 border-b border-line px-3 py-1.5">

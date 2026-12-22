@@ -10,7 +10,7 @@ import { extractAdpStubs } from "../../ingest/payroll/adp";
 import { extractTrinetStub } from "../../ingest/payroll/trinet";
 import { extractVensureStubs } from "../../ingest/payroll/vensure";
 import { addDays } from "../../dates/isoDate";
-import { projectPayroll, remainingPayDates, type PayStubTax } from "./payroll";
+import { payDatesOfYear, projectPayroll, remainingPayDates, type PayStubTax } from "./payroll";
 
 const FP = taxYearParams(2026).federal;
 
@@ -377,6 +377,24 @@ describe("paycheck basis for the rest of the year", () => {
     expect(latest.projected.gross).toBe(ytdGross + 6 * 100_000);
     expect(typical.projected.gross).toBe(ytdGross + 6 * 350_000);
     expect(typical.projected.federalWithheld).toBe(ytdFed + 6 * 30_000);
+  });
+
+  it("opens a year with no paycheck yet from the last job, on its rhythm, from zero", () => {
+    const p = projectPayroll(stubs, FP, { basis: "TYPICAL", openYear: 2027 });
+    // Every two weeks carried on from October 2, 2026.
+    expect(p.remainingPayDates[0]).toBe("2027-01-08");
+    expect(p.remainingPayDates).toHaveLength(26);
+    expect(p.ytd.gross).toBe(0);
+    expect(p.projected.gross).toBe(26 * 350_000);
+    expect(p.lines).toEqual([]);
+    expect(payDatesOfYear(2027, "2026-12-31", "SEMIMONTHLY").slice(0, 3)).toEqual(["2027-01-15", "2027-01-31", "2027-02-15"]);
+    expect(payDatesOfYear(2027, "2026-12-31", "MONTHLY").slice(0, 2)).toEqual(["2027-01-31", "2027-02-28"]);
+  });
+
+  it("starts deferrals again in a new year when the last checks had reached the limit", () => {
+    const withK = (d: string, k: number): PayStubTax => ({ ...stubs[0]!, payDate: d, lines: [{ name: "Regular", kind: "REGULAR", current: 350_000, ytd: 0 }, { name: "401(k)", kind: "RETIREMENT_PRETAX", current: k, ytd: 0 }] });
+    const p = projectPayroll([withK("2026-12-04", 50_000), withK("2026-12-18", 0)], FP, { openYear: 2027 });
+    expect(p.regularPaycheck?.retirementPretax).toBe(50_000);
   });
 
   it("stops paying after the last pay date", () => {

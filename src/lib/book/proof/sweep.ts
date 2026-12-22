@@ -19,6 +19,7 @@ import { normalizeMortgageInputs, sharedWithHome } from "../../mortgage/inputs.t
 import { defaultHomeBudgetInputs, type HomeBudgetInputs } from "../../home-budget/homeBudgetModel.ts";
 import { buildMortgageLinks } from "../../mortgage/links.ts";
 import { buildTaxReport } from "../../tax/buildTaxReport.ts";
+import { taxYearInProgress } from "../blockers.ts";
 import { startedTaxYears } from "../../tax/params.ts";
 import { normalizeRetirementSettings, RETIREMENT_SETTINGS_KEY } from "../../taxAccounts/settings.ts";
 import { bonusesOf } from "../reports/bonuses.ts";
@@ -166,7 +167,6 @@ export async function pageFigures(ctx: ProofContext): Promise<{ figures: PageFig
     }
   };
   const [profileSettings, { forecast, data }] = await Promise.all([loadProfileSettings(db), loadForecast(db, book)]);
-  const year = Number(book.today.slice(0, 4));
   const link = forecast ? taxLink(forecast) : null;
 
   await page("Home", () => homeFigures(buildHomeSummary(book)));
@@ -206,7 +206,7 @@ export async function pageFigures(ctx: ProofContext): Promise<{ figures: PageFig
         skipped.push(blockedTaxYearSkip(y, r.blockers));
         return [];
       }
-      return [...taxEstimateFigures(r, y === year), ...taxFiledFigures(r)];
+      return [...taxEstimateFigures(r, taxYearInProgress(book, y)), ...taxFiledFigures(r)];
     });
     await page(`Account limits ${y}`, () => {
       const r = buildTaxAccounts(book, y, retirement, link);

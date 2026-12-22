@@ -6,6 +6,7 @@ import { ApiSecretField } from "@/components/ledger/LedgerBits";
 import { cachedResponse, useApi, type Api } from "@/components/ledger/useApi";
 import { VsActual } from "./VsActual";
 import { btn, Callout, ErrorNote, Loading, PageBody } from "@/components/ui/kit";
+import { useUnsaved } from "@/components/ui/unsaved";
 import { fiYear } from "@/lib/fire/fire";
 import { balancesAt, buildForecast, forecastFeeds, type Forecast } from "@/lib/forecast/forecast";
 import type { ForecastData } from "@/lib/forecast/load";
@@ -25,6 +26,7 @@ import type { ScenariosFileBody } from "@/app/api/scenarios/file/route";
 import type { BuyHome, ForecastPlanFile, Scenario, ScenarioModel } from "@/lib/scenarios/types";
 import { DEFAULT_BUY } from "@/lib/scenarios/types";
 import { BasePlan } from "./BasePlan";
+import { revisionOf } from "@/lib/revision";
 
 type PlanEdit = { base: Scenario; model: ScenarioModel };
 
@@ -67,13 +69,20 @@ export function ForecastClient({ requiresApiSecret }: { requiresApiSecret: boole
   // One save for the drivers and the base case: every page that looks ahead reads both.
   const save = useCallback(async () => {
     if (!a || !data || !plan) return;
-    const [saved, savedPlan] = await Promise.all([
-      api.call<FinancialProfileSettings>("/api/profile/settings", { method: "PUT", json: { outlook: a } }),
-      api.call<ForecastPlanFile>("/api/forecast/plan", { method: "PUT", json: { version: 1, base: plan.base, model: plan.model } }),
-    ]);
-    setData({ ...data, profile: { ...data.profile, settings: saved }, plan: { ...data.plan, base: savedPlan.base, model: savedPlan.model } });
-    setA(saved.outlook);
-    setPlan({ base: savedPlan.base, model: savedPlan.model });
+    const was = data.profile.settings.outlook;
+    const planWas = { version: 1, base: data.plan.base, model: data.plan.model };
+    const planNow = { version: 1, base: plan.base, model: plan.model };
+    // Only what changed is sent, one after the other: a refusal of either leaves the other as it was answered.
+    if (revisionOf(a) !== revisionOf(was)) {
+      const saved = await api.call<FinancialProfileSettings>("/api/profile/settings", { method: "PUT", json: { outlook: a }, base: { outlook: was } });
+      setData((d) => (d ? { ...d, profile: { ...d.profile, settings: saved } } : d));
+      setA(saved.outlook);
+    }
+    if (revisionOf(planNow) !== revisionOf(planWas)) {
+      const savedPlan = await api.call<ForecastPlanFile>("/api/forecast/plan", { method: "PUT", json: planNow, base: planWas });
+      setData((d) => (d ? { ...d, plan: { ...d.plan, base: savedPlan.base, model: savedPlan.model } } : d));
+      setPlan({ base: savedPlan.base, model: savedPlan.model });
+    }
   }, [a, api, data, plan]);
 
   return (
@@ -117,6 +126,7 @@ function Body({
   const saved = data.profile.settings.outlook;
   const planDirty = JSON.stringify(plan) !== JSON.stringify({ base: data.plan.base, model: data.plan.model });
   const dirty = JSON.stringify(a) !== JSON.stringify(saved) || planDirty;
+  useUnsaved(dirty, "the forecast", "tab");
   const set = <K extends keyof OutlookAssumptions>(k: K, v: OutlookAssumptions[K]) => {
     setA({ ...a, [k]: v });
     setMsg(null);

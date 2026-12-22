@@ -42,7 +42,7 @@ export function ForecastInputs({ s, a, set, f, header, dp }: { s: OutlookSeeds; 
   ];
 
   return (
-    <aside className="app-scroll min-w-0 rounded-lg border border-line bg-surface shadow-[var(--shadow)] lg:sticky lg:top-14 lg:max-h-[calc(100dvh-4.5rem)] lg:overflow-y-auto">
+    <aside aria-label="Forecast drivers" className="app-scroll min-w-0 rounded-lg border border-line bg-surface shadow-[var(--shadow)] lg:sticky lg:top-14 lg:max-h-[calc(100dvh-4.5rem)] lg:overflow-y-auto">
       {header}
       <div className="px-3 pb-2 text-xs">
         <Group title="Start" />
@@ -163,11 +163,11 @@ export function ForecastInputs({ s, a, set, f, header, dp }: { s: OutlookSeeds; 
           <PercentInput size="xs" ariaLabel="Inflation per year" value={a.inflation} onChange={(v) => set("inflation", v)} />
         </Line>
         <Line label="Run through" help="Last year projected. Milestones and FIRE look 60 years out regardless.">
-          <YearInput value={a.horizonYear} min={s.start.year + 1} max={s.start.year + 60} onChange={(v) => v != null && set("horizonYear", v)} />
+          <YearInput ariaLabel="Last year of the forecast" value={a.horizonYear} min={s.start.year + 1} max={s.start.year + 60} onChange={(v) => v != null && set("horizonYear", v)} />
         </Line>
         <p className="mt-2 text-[11px] leading-snug text-muted">
           Always keeps working. Walk-away, withdrawal and Coast settings are{" "}
-          <Link href="/fire" className="text-accent hover:underline">
+          <Link href="/fire" className="text-accent underline">
             FIRE
           </Link>
           &apos;s scenarios on top.

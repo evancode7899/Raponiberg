@@ -1,5 +1,6 @@
 import { INSURANCE_READER_VERSION } from "../insurance/parse.ts";
-import type { AutoCoverage, AutoPolicy, Coverage, InsuranceDocsFile, PropertyPolicy } from "../insurance/types.ts";
+import type { AutoCoverage, AutoPolicy, Coverage, InsuranceDoc, InsuranceDocsFile, PropertyPolicy } from "../insurance/types.ts";
+import { demoLife } from "./life.ts";
 
 /**
  * The demo household's home and auto cover, as if read off their declarations pages: a renters
@@ -90,8 +91,9 @@ function autoTerms(from: string, through: string): [string, string][] {
 
 export function demoInsurance(from: string, through: string): InsuranceDocsFile {
   const files: InsuranceDocsFile["files"] = {};
-  const entry = (rel: string, doc: PropertyPolicy | AutoPolicy) => (files[rel] = { stamp: "demo", sha: `demo-${rel}`, version: INSURANCE_READER_VERSION, doc });
+  const entry = (rel: string, doc: InsuranceDoc) => (files[rel] = { stamp: "demo", sha: `demo-${rel}`, version: INSURANCE_READER_VERSION, doc });
   for (let y = Number(from.slice(0, 4)); `${y}-03` <= through; y++) entry(`State Farm/renters-${y}.pdf`, renters(y));
   autoTerms(`${from.slice(0, 7)}`, through).forEach(([s, e], i) => entry(`GEICO/auto-${s}.pdf`, auto(s, e, i > 0)));
+  for (const { file, doc } of demoLife(from, through)) entry(file, doc);
   return { version: 1, scannedAt: `${through}-28T12:00:00.000Z`, files };
 }

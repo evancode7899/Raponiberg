@@ -55,7 +55,7 @@ export function CardPerksClient({ requiresApiSecret }: { requiresApiSecret: bool
   const save: Save = useCallback(
     async (next) => {
       try {
-        await api.call("/api/card-perks", { method: "PUT", json: next });
+        await api.call("/api/card-perks", { method: "PUT", json: next, base: d?.settings });
         load();
         return true;
       } catch (e) {
@@ -63,7 +63,7 @@ export function CardPerksClient({ requiresApiSecret }: { requiresApiSecret: bool
         return false;
       }
     },
-    [api, load],
+    [api, d, load],
   );
 
   const r = d?.report;

@@ -188,7 +188,7 @@ export function NetWorthWaterfall({ r, cols }: { r: AnnualProfileReport; cols: C
         />
       }
     >
-      <div className="h-[340px] w-full min-w-0" role="img" aria-label={`Waterfall of ${head}: ${s.map((x) => `${x.full} ${x.label}`).join(", ")}`}>
+      <div className="h-[340px] w-full min-w-0" role="group" aria-label={`Waterfall of ${head}: ${s.map((x) => `${x.full} ${x.label}`).join(", ")}`}>
         <RechartsResponsive tableTitle={`What moved net worth, ${head}`} cellValue={(row) => (row as Step).delta} cellProof={(row) => stepProof(row as Step, col, ltd?.cols ?? [])}>
           <BarChart data={s} margin={{ top: 20, right: 8, left: 8, bottom: 4 }} barCategoryGap="18%">
             <CartesianGrid {...ui.grid} />

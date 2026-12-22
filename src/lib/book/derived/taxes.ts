@@ -3,7 +3,7 @@ import { taxComparison } from "../../tax/comparison.ts";
 import { worksheetCells } from "../../tax/worksheetExtras.ts";
 import { incomeCells } from "../../tax/incomeExtras.ts";
 import { overviewCells } from "../../tax/overviewExtras.ts";
-import { W4_REACHES, w4Cells } from "../../tax/w4Extras.ts";
+import { W4_REACHES, w4Cells, w4Year } from "../../tax/w4Extras.ts";
 import { c, ln, r, tableFigures, type DerivedFigure, type TableCell } from "./types.ts";
 import { bracketFill } from "../../tax/bracketFill.ts";
 import { harborQuarters } from "../../tax/harborQuarters.ts";
@@ -74,9 +74,11 @@ function harborCells(report: TaxReport): TableCell[] {
 }
 
 /** W-4 › bonus withholding (tax/bonusGap.ts), per person: rows `<person>:<check>`, columns gross, withheld, at-rate, gap. */
-export const bonusGapsOf = (report: TaxReport) => (!report.isCurrentYear ? [] : report.people).map((p) => ({ id: p.id, name: p.name, rows: bonusGaps(p.bonusChecks ?? [], report.marginal.federal) }));
+export const bonusGapsOf = (report: TaxReport) => (!report.inProgress ? [] : report.people).map((p) => ({ id: p.id, name: p.name, rows: bonusGaps(p.bonusChecks ?? [], report.marginal.federal) }));
 
 function bonusGapCells(report: TaxReport): TableCell[] {
+  // The W-4 tab plans the calendar's own year only: last year's bonuses have no table.
+  if (!w4Year(report)) return [];
   return bonusGapsOf(report).flatMap((p) =>
     p.rows.flatMap((x, i) => {
       const row = `${p.id}:${i}`;

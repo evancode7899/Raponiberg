@@ -2,6 +2,7 @@
 
 import { Drawer } from "@/components/ui/kit";
 import { notify } from "@/components/ui/Feedback";
+import { leaving, linkLeaves } from "@/components/ui/unsaved";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { COPY_TABLE_EVENT, csvOfCells, isTyping, JUMPS, jumpTo, keySections, stepTab } from "./keyBindings";
@@ -28,7 +29,7 @@ function cellText(td: HTMLElement): string {
 async function copyTable(t: HTMLTableElement) {
   const wrap = t.closest<HTMLElement>("[data-table]");
   if (wrap) return void wrap.dispatchEvent(new Event(COPY_TABLE_EVENT));
-  const head = [...t.querySelectorAll<HTMLElement>("thead tr:last-child > th")].map((th) => th.innerText.trim());
+  const head = [...t.querySelectorAll<HTMLElement>("thead tr:last-child > :is(th, td)")].map((th) => th.innerText.trim());
   const rows = [...t.querySelectorAll<HTMLElement>("tbody > tr")].filter((tr) => tr.getAttribute("aria-hidden") !== "true").map((tr) => [...tr.querySelectorAll<HTMLElement>(":scope > td, :scope > th")].map(cellText));
   try {
     await navigator.clipboard.writeText(csvOfCells(head, rows));
@@ -69,7 +70,7 @@ export function KeyMap() {
         const to = jumpTo(key);
         if (to) {
           e.preventDefault();
-          router.push(to);
+          leaving(linkLeaves(to, window.location.href) ?? "tab", () => router.push(to));
         }
         return;
       }

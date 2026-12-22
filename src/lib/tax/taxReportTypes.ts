@@ -156,7 +156,8 @@ export type PersonReport = {
    * here, on top of any extra typed under Inputs. Null for other years.
    */
   fromForecast: { paycheck: "LATEST" | "TYPICAL"; bonus: number; items: ({ label: string; gross: number } & Partial<Pick<TaxForecastLink["bonuses"][number], "key" | "date" | "source" | "window">>)[] } | null;
-  payrollSource: "STUBS" | "W2" | "NONE";
+  /** LAST_YEAR: no paycheck of the year is on file yet, so it's projected from last year's job. */
+  payrollSource: "STUBS" | "W2" | "LAST_YEAR" | "NONE";
   /** Pay taken from year-to-date totals only (earlier stubs not available). */
   partial: string[];
   /** The amounts those partial notes print (their inferences' title amounts, lib/book/said.ts). */
@@ -193,7 +194,8 @@ export type TaxReport = {
   blocked: false;
   year: number;
   today: string;
-  isCurrentYear: boolean;
+  /** A projection to December 31: this year, or last year until its statements reach that day or its return is filed (book/blockers taxYearInProgress). */
+  inProgress: boolean;
   paramsNotes: string[];
   profile: TaxProfile;
   inputs: YearInputs;

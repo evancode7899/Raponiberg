@@ -1,5 +1,6 @@
 import { checkApiAuth } from "@/lib/auth/checkApiSecret";
 import { readForecastPlan, writeForecastPlan } from "@/lib/scenarios/store";
+import { putDocument } from "@/lib/savedDocument";
 import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -17,11 +18,12 @@ export async function PUT(request: NextRequest) {
   if (!checkApiAuth(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const body = await request.json().catch(() => null);
-  if (!body || typeof body !== "object") return NextResponse.json({ error: "Expected the plan file" }, { status: 400 });
-  try {
-    return NextResponse.json(writeForecastPlan(body));
-  } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Could not save" }, { status: 400 });
-  }
+  return putDocument(request, {
+    key: "forecast-plan",
+    what: "The base case",
+    needs: { base: "map", model: "map" },
+    load: () => readForecastPlan(),
+    save: (body) => writeForecastPlan(body),
+    audit: () => ({ action: "forecast_plan_updated", payload: {} }),
+  });
 }

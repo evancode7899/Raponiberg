@@ -29,7 +29,7 @@ type Basis = "projected" | "ytd";
  */
 export function TaxWorksheet({ r }: { r: TaxResponse }) {
   const params = useMemo(() => taxYearParams(r.year), [r.year]);
-  const [basis, setBasis] = useState<Basis>(r.isCurrentYear ? "projected" : "ytd");
+  const [basis, setBasis] = useState<Basis>(r.inProgress ? "projected" : "ytd");
   const [whatIf, setWhatIf] = useState<WhatIf>(NO_WHAT_IF);
   const [focus, setFocus] = useState<string>("all");
 
@@ -199,7 +199,7 @@ export function TaxWorksheet({ r }: { r: TaxResponse }) {
             <span className="font-medium">Basis</span>
             <Segmented view
               options={[
-                { value: "projected", label: r.isCurrentYear ? "Projected Dec 31" : "Full year" },
+                { value: "projected", label: r.inProgress ? "Projected Dec 31" : "Full year" },
                 { value: "ytd", label: "Year to date" },
               ]}
               value={basis}

@@ -1,5 +1,6 @@
 import { amountsFromLines, ZERO_AMOUNTS, type PayrollAmounts } from "../ingest/payroll/index.ts";
 import { CASH_EARNING_KINDS, WITHHELD_KINDS, type StubLine } from "../ingest/payroll/types.ts";
+import { minIso } from "../dates/isoDate.ts";
 import { blockersFor } from "./blockers.ts";
 import type { Book, BookRow, BookStub } from "./load.ts";
 import type { Finding, Inference } from "./types.ts";
@@ -156,6 +157,18 @@ export function personPayYear(book: Book, personId: string, year: number, upTo =
         ? []
         : book.integrity.inferences.filter((i) => i.partial && i.scope?.personId === personId && i.scope.from <= through && (byCheck ? i.scope.from >= start : i.scope.to >= start)),
   };
+}
+
+/**
+ * Last year's stubs from the job a year with no paycheck on file yet starts in: the employer
+ * paying most recently, unless its pay had already stopped (45 days without a stub inside
+ * the proven range, as the projection's own stale-stub warning counts).
+ */
+export function openingStubs(book: Book, personId: string, year: number): BookStub[] {
+  const last = personPayYear(book, personId, year - 1).employers.reduce<EmployerYear | null>((a, e) => (!a || e.lastPayDate > a.lastPayDate ? e : a), null);
+  if (!last) return [];
+  const to = minIso(minIso(book.horizon.cashFlow, book.today), `${year - 1}-12-31`);
+  return Date.parse(to) - Date.parse(last.lastPayDate) > 45 * 86_400_000 ? [] : last.stubs;
 }
 
 function sumBreakdowns(bs: PayBreakdown[]): PayBreakdown {

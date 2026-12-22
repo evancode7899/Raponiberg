@@ -1,10 +1,10 @@
-import { AUDIT_ACTOR_APP, logAuditEvent } from "@/lib/audit/logAuditEvent";
 import { checkApiAuth } from "@/lib/auth/checkApiSecret";
 import { cachedBuilt, jsonBody } from "@/lib/book/cache";
 import { buildTaxAccounts } from "@/lib/book/reports/taxAccounts";
 import { prisma } from "@/lib/db";
 import { taxLink } from "@/lib/forecast/forecast";
 import { loadForecast } from "@/lib/forecast/load";
+import { putDocument } from "@/lib/savedDocument";
 import { loadJsonSetting, saveJsonSetting } from "@/lib/settingsStore";
 import { normalizeRetirementSettings, RETIREMENT_SETTINGS_KEY } from "@/lib/taxAccounts/settings";
 import { startedTaxYears, TAX_YEARS } from "@/lib/tax/params";
@@ -37,12 +37,12 @@ export async function PUT(request: NextRequest) {
   if (!checkApiAuth(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const body = await request.json().catch(() => null);
-  if (!body || typeof body !== "object") {
-    return NextResponse.json({ error: "Expected a settings object" }, { status: 400 });
-  }
-  const before = await loadJsonSetting(prisma, RETIREMENT_SETTINGS_KEY, normalizeRetirementSettings);
-  const saved = await saveJsonSetting(prisma, RETIREMENT_SETTINGS_KEY, body, normalizeRetirementSettings);
-  await logAuditEvent({ action: "retirement_accounts_updated", actor: AUDIT_ACTOR_APP, before, after: saved, payload: { people: Object.keys(saved.people) } });
-  return NextResponse.json(saved);
+  return putDocument(request, {
+    key: RETIREMENT_SETTINGS_KEY,
+    what: "Your account settings",
+    needs: { people: "map" },
+    load: () => loadJsonSetting(prisma, RETIREMENT_SETTINGS_KEY, normalizeRetirementSettings),
+    save: (body) => saveJsonSetting(prisma, RETIREMENT_SETTINGS_KEY, body, normalizeRetirementSettings),
+    audit: (saved) => ({ action: "retirement_accounts_updated", payload: { people: Object.keys(saved.people) } }),
+  });
 }

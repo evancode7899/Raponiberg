@@ -10,9 +10,11 @@ import { federalSummary, stateSummary } from "../../taxdocs/returns";
 import type { FiledReturn, TaxDoc, TaxDocsFile } from "../../taxdocs/types";
 import type { Book, BookAccount, BookBrokerage, BookRow, BookStub } from "../load";
 import { expectedK1 } from "../../tax/k1";
+import { w4Cells } from "../../tax/w4Extras";
 import { buildProof, parseDescriptor, type Proof, type ProofLink } from "./index";
 import type { FiledJurisdiction } from "./filedReturnProof";
 import { evalChain, splitForecastBonus, type TaxEstimateDescriptor } from "./taxEstimateProof";
+import { interestShare } from "../../tax/taxReportParts";
 
 // An invented household: Pat Example (Acme Widgets) and Sam Example (Globex, which also
 // withholds New York tax), one child, a joint Springfield Bank account ••1234 earning
@@ -240,11 +242,14 @@ describe("a finished year's estimate (2025, seen from 2026)", () => {
     expect(p.figure).toEqual({ cents: 12 * (1_250_000 + 2_000 - 30_000 - 20_000 - 150_000) });
   });
 
-  it("splits joint bank interest evenly and links each account's rows to cash flow", async () => {
+  it("splits joint bank interest evenly to the cent and links each account's rows to cash flow", async () => {
     const p = await buildProof(ctx(book), d(2025, "projected", "fed.taxableInterest"));
     const bank = p.blocks.find((b) => b.title === "Bank interest · Pat Example");
-    expect(bank?.kind === "chain" && bank.lines[0]).toMatchObject({ value: { cents: (4_321 + 5_678) / 2 }, link: { descriptor: { report: "cash-flow", category: "Interest", accountIds: ["bank"], start: "2025-01-01", end: "2025-12-31" } } });
+    expect(bank?.kind === "chain" && bank.lines[0]).toMatchObject({ value: { cents: 5_000 }, link: { descriptor: { report: "cash-flow", category: "Interest", accountIds: ["bank"], start: "2025-01-01", end: "2025-12-31" } } });
     expect(p.blocks.some((b) => b.kind === "rows" && b.groups.flatMap((g) => g.rows.map((r) => r.id)).sort().join() === "int-1,int-2")).toBe(true);
+    // $99.99 can't halve: the odd cent goes to one of them, so the two shares are the account's interest.
+    const shares = [{ id: "pat" }, { id: "sam" }].map((x, _, all) => interestShare({ ownerId: "JOINT", cents: 4_321 + 5_678 }, x.id, all));
+    expect(shares).toEqual([5_000, 4_999]);
     // The typed interest is the owner's assumption; the brokerage's interest is read off its statement.
     const main = p.blocks[0]!;
     if (main.kind !== "chain") throw new Error("no chain");
@@ -382,12 +387,60 @@ describe("the forecast's bonus on its own line", () => {
 describe("a finished year short of its December statements (SSOT F · A)", () => {
   // February 2026, with every account's statements reaching only November 2025: the 2025
   // stubs, interest and payments after the edge aren't proven yet.
-  const early = makeBook("2026-02-10", { horizon: { cashFlow: "2025-11-30", netWorth: "2025-11-30" } });
+  const edge = { horizon: { cashFlow: "2025-11-30", netWorth: "2025-11-30" } };
+  const early = makeBook("2026-02-10", edge);
+  const report = (book: Book, year: number) => {
+    const r = buildTaxReport(book, year);
+    if (r.blocked) throw new Error("withheld");
+    return r;
+  };
+  const wages = (r: ReturnType<typeof report>, id: string) => r.people.find((p) => p.id === id)!.income.w2s.reduce((t, w) => t + w.box1Wages, 0);
 
-  it("is withheld as awaiting statements, never shown as eleven months of pay", () => {
-    const r = buildTaxReport(early, 2025);
-    expect(r.blocked).toBe(true);
-    expect(r.blocked && r.blockers.map((b) => b.id)).toEqual(["tax.year-awaiting:2025"]);
+  it("stays the projection it was on New Year's Eve, never eleven months shown as the year", () => {
+    const eve = report(makeBook("2025-12-31", { ...edge, stubs: early.stubs, rows: early.rows, rowById: early.rowById, brokerage: early.brokerage }), 2025);
+    const after = report(early, 2025);
+    expect(after.inProgress).toBe(true);
+    expect(after.scenarios.mfj.federal.totalTax).toBe(eve.scenarios.mfj.federal.totalTax);
+    // Twelve months of pay, the twelfth projected.
+    expect(wages(after, "pat")).toBe(12 * (1_250_000 + 2_000 - 30_000 - 20_000 - 150_000));
+    expect(after.people[0]!.payroll[0]!.latestPayDate).toBe("2025-11-28");
+    expect(after.assumptions.some((a) => /2025 is over, but its statements reach only 2025-11-30/.test(a))).toBe(true);
+  });
+
+  it("proves every line of it while it's a projection", async () => {
+    const emitted = [...(await sweep(early, 2025, "projected")), ...(await sweep(early, 2025, "ytd"))];
+    expect(emitted.length).toBeGreaterThan(200);
+  }, 120_000);
+
+  it("keeps the January 15 payment on the calendar", () => {
+    const book = makeBook("2026-01-04", edge);
+    expect(report(book, 2025).plan.federal.installments.map((x) => x.date)).toEqual(["2026-01-15"]);
+    // No W-4 can change paychecks already paid.
+    expect(w4Cells(report(book, 2025), "0")).toEqual([]);
+  });
+
+  it("starts the new year from last year's job, not from no wages", async () => {
+    const book = makeBook("2026-01-04", edge);
+    const r = report(book, 2026);
+    expect(r.people.map((p) => p.payrollSource)).toEqual(["LAST_YEAR", "LAST_YEAR"]);
+    const pat = r.people[0]!.payroll[0]!;
+    expect(pat.ytd.gross).toBe(0);
+    expect(pat.remainingPayDates.every((x) => x.startsWith("2026-"))).toBe(true);
+    expect(wages(r, "pat")).toBeGreaterThan(0);
+    await sweep(book, 2026, "projected");
+  }, 120_000);
+
+  it("doesn't start it from a job whose pay had stopped", () => {
+    const book = makeBook("2026-01-04", edge);
+    const r = report({ ...book, stubs: book.stubs.filter((s) => s.personId !== "pat" || s.payDate < "2025-09-01") }, 2026);
+    expect(r.people.map((p) => p.payrollSource)).toEqual(["NONE", "LAST_YEAR"]);
+  });
+
+  it("withholds an older year still short of its December, and one no statement reaches", () => {
+    for (const book of [makeBook("2027-02-10", edge), makeBook("2026-02-10", { horizon: { cashFlow: "2024-11-30", netWorth: "2024-11-30" } })]) {
+      const r = buildTaxReport(book, 2025);
+      expect(r.blocked && r.blockers.map((b) => b.id)).toContain("tax.year-awaiting:2025");
+    }
   });
 
   it("shows the year once its statements reach December 31st", () => {

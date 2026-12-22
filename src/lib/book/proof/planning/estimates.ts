@@ -206,8 +206,9 @@ function projectedGross(book: Book, year: number, p: PersonReport, e: PersonRepo
   const check = e.regularPaycheck?.gross ?? 0;
   const fromForecast = p.fromForecast?.bonus ?? 0;
   const typedExtra = e.extraBonus - fromForecast;
+  const opening = e.latestPayDate < `${year}-01-01`;
   const lines: ChainLine[] = [
-    {
+    opening ? { label: `No ${year} paycheck on file yet`, value: { cents: e.ytd.gross }, source: "proven", note: `The year is projected from the ${e.latestPayDate} stub's job.` } : {
       label: `Gross pay year to date, ${e.latestPayDate} stub`,
       value: { cents: e.ytd.gross },
       source: "proven",

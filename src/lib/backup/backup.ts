@@ -4,6 +4,7 @@ import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, 
 import os from "node:os";
 import path from "node:path";
 import { dataDir as defaultDataDir, isDemo } from "../dataDir.ts";
+import { savedSettings, SETTINGS_FILE } from "./settings.ts";
 
 /**
  * Off-machine backups: everything the app can't rebuild from the statements, copied into a
@@ -14,6 +15,7 @@ import { dataDir as defaultDataDir, isDemo } from "../dataDir.ts";
  *                  the app is running)
  *   *.json, *.jsonl, …  every other top-level file in data/ (exceptions, transfer and row
  *                  decisions, merchant rules, bonus letters, page inputs and their journals)
+ *   app-settings.json  the folders and choices set in .env, without its secrets (settings.ts)
  *   manifest.json  written last; a folder without one is an unfinished snapshot
  * Stored statement PDFs (data/statements, named by their hash, never changed) are mirrored
  * once into `<backup folder>/statements/` rather than copied into every snapshot.
@@ -91,7 +93,7 @@ const isDatabaseFile = (name: string) => /\.(db|sqlite)(-wal|-shm|-journal)?$/i.
 export function dataFiles(dataDir: string): string[] {
   if (!existsSync(dataDir)) return [];
   return readdirSync(dataDir, { withFileTypes: true })
-    .filter((e) => e.isFile() && !e.name.startsWith(".") && !isDatabaseFile(e.name) && !e.name.endsWith(".tmp"))
+    .filter((e) => e.isFile() && !e.name.startsWith(".") && e.name !== SETTINGS_FILE && !isDatabaseFile(e.name) && !e.name.endsWith(".tmp"))
     .map((e) => e.name)
     .sort();
 }
@@ -242,8 +244,9 @@ New or wiped computer
      npm install
      npm run setup
 
-   "npm run setup" creates .env, restores the newest snapshot from this folder, brings the
-   database up to the current schema and puts the Raponiberg shortcut on the Desktop.
+   "npm run setup" creates .env, restores the newest snapshot from this folder (with the
+   folders and choices .env held; a secret set there is never copied here, so set it
+   again), brings the database up to the current schema and puts the Raponiberg shortcut on the Desktop.
 3. Double-click "Raponiberg" on the Desktop.
 
 Restore on this computer (replaces the current data; it's copied to
@@ -276,6 +279,8 @@ function writeReadme(root: string) {
   }
 }
 
+export const ALREADY_RUNNING = "Another backup is already running.";
+
 /** One backup at a time per machine (the server's timer and a script could overlap). */
 function lock(dir = os.tmpdir()): () => void {
   const file = path.join(dir, "pf-backup.lock");
@@ -283,7 +288,7 @@ function lock(dir = os.tmpdir()): () => void {
     if (existsSync(file) && Date.now() - statSync(file).mtimeMs > 10 * 60_000) rmSync(file, { force: true });
     closeSync(openSync(file, "wx"));
   } catch {
-    throw new Error("Another backup is already running.");
+    throw new Error(ALREADY_RUNNING);
   }
   return () => rmSync(file, { force: true });
 }
@@ -338,8 +343,11 @@ export async function assertBackupSource(db: BackupDb, dataDir: string): Promise
   }
 }
 
-/** lockDir: where the one-at-a-time lock lives (the machine's temp folder; a test uses its own). */
-export type BackupOptions = { reason?: string; root?: string; dataDir?: string; now?: Date; lockDir?: string };
+/**
+ * lockDir: where the one-at-a-time lock lives (the machine's temp folder; a test uses its own).
+ * envFile: the settings to keep (this copy's .env, unless another data folder is being backed up).
+ */
+export type BackupOptions = { reason?: string; root?: string; dataDir?: string; envFile?: string; now?: Date; lockDir?: string };
 
 /** Backs up the database and data/ into the backup folder (see the top of this file). */
 export async function createBackup(db: BackupDb, opts: BackupOptions = {}): Promise<BackupResult> {
@@ -360,6 +368,12 @@ export async function createBackup(db: BackupDb, opts: BackupOptions = {}): Prom
     for (const name of dataFiles(dataDir)) {
       copyFileSync(path.join(dataDir, name), path.join(work, name));
       files.push(hashFile(path.join(work, name)));
+    }
+    const envFile = opts.envFile ?? (opts.dataDir ? null : path.resolve(process.cwd(), ".env"));
+    const settings = envFile && existsSync(envFile) ? savedSettings(readFileSync(envFile, "utf8")) : null;
+    if (settings) {
+      writeFileSync(path.join(work, SETTINGS_FILE), settings);
+      files.push(hashFile(path.join(work, SETTINGS_FILE)));
     }
     const hash = contentHash(files);
 
@@ -412,7 +426,9 @@ export function restoreSnapshot(plan: RestorePlan, now = new Date()): { previous
   if (problems.length) throw new Error(`Snapshot ${plan.snapshot.name} can't be restored: ${problems.join("; ")}`);
   mkdirSync(plan.dataDir, { recursive: true });
 
-  const replaced = plan.snapshot.manifest.files.filter((f) => f.name !== "finance.db").map((f) => path.join(plan.dataDir, f.name));
+  // The settings go to .env, by the restore script; they're no data file.
+  const restored = plan.snapshot.manifest.files.filter((f) => f.name !== SETTINGS_FILE);
+  const replaced = restored.filter((f) => f.name !== "finance.db").map((f) => path.join(plan.dataDir, f.name));
   const current = [plan.dbFile, `${plan.dbFile}-wal`, `${plan.dbFile}-shm`, ...replaced].filter((f) => existsSync(f));
   let previous: string | null = null;
   if (current.length) {
@@ -423,9 +439,9 @@ export function restoreSnapshot(plan: RestorePlan, now = new Date()): { previous
 
   for (const side of ["-wal", "-shm", "-journal"]) rmSync(plan.dbFile + side, { force: true });
   mkdirSync(path.dirname(plan.dbFile), { recursive: true });
-  for (const f of plan.snapshot.manifest.files) {
+  for (const f of restored) {
     copyFileSync(path.join(plan.snapshot.dir, f.name), f.name === "finance.db" ? plan.dbFile : path.join(plan.dataDir, f.name));
   }
   const statementsCopied = mirrorFolder(path.join(plan.root, "statements"), path.join(plan.dataDir, "statements"));
-  return { previous, files: plan.snapshot.manifest.files.length, statementsCopied };
+  return { previous, files: restored.length, statementsCopied };
 }

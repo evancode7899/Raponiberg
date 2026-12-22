@@ -1,4 +1,4 @@
-import { netWorthBlockers } from "../book/blockers.ts";
+import { ledgerYear, netWorthBlockers } from "../book/blockers.ts";
 import { accountIdForNumber, investmentIncomeByAccount } from "../book/investments.ts";
 import { household } from "../book/householdView.ts";
 import type { Book } from "../book/load.ts";
@@ -61,7 +61,7 @@ export type RollforwardReport = { currentYear: number; years: number[]; accounts
 const minIso = (a: string, b: string) => (a < b ? a : b);
 
 export function buildAccountRollforwards(book: Book): RollforwardReport {
-  const currentYear = Number(book.today.slice(0, 4));
+  const currentYear = ledgerYear(book);
   const firstYear = Math.min(book.ledger.firstDay ? Number(book.ledger.firstDay.slice(0, 4)) : currentYear, currentYear);
   const years: number[] = [];
   for (let y = firstYear; y <= currentYear; y++) years.push(y);

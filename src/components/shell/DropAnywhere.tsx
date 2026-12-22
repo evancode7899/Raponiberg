@@ -1,5 +1,6 @@
 "use client";
 
+import { leaving } from "@/components/ui/unsaved";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -52,7 +53,7 @@ export function DropAnywhere() {
       if (!pdfs.length) return;
       held = [...held, ...pdfs];
       window.dispatchEvent(new Event(FILES_DROPPED_EVENT));
-      if (!(window.location.pathname === "/statements" && new URLSearchParams(window.location.search).get("tab") === "import")) router.push("/statements?tab=import");
+      if (!(window.location.pathname === "/statements" && new URLSearchParams(window.location.search).get("tab") === "import")) leaving("page", () => router.push("/statements?tab=import"));
     };
     window.addEventListener("dragenter", enter);
     window.addEventListener("dragleave", leave);

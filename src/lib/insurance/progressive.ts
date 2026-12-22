@@ -14,7 +14,6 @@ import { dollarAmounts, titleCase } from "./words.ts";
  * column (a coverage's deductible beside its premium).
  */
 
-const sq = (s: string) => s.replace(/\s+/g, "");
 const first = (re: RegExp, text: string) => re.exec(text)?.[1]?.trim();
 const MONTH_DATE = String.raw`[A-Z][a-z]{2,8}\.? \d{1,2}, \d{4}`;
 

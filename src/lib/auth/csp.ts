@@ -49,6 +49,9 @@ export function securityHeaders(dev: boolean) {
     { key: "Referrer-Policy", value: "no-referrer" },
   ];
   return [
+    // The app's answers hold the household's figures: never kept in the browser's disk cache, where a
+    // restored tab would also draw an old answer before asking again.
+    { source: "/api/:path*", headers: [{ key: "Cache-Control", value: "no-store" }] },
     {
       source: "/:path*",
       headers: [{ key: "Content-Security-Policy", value: contentSecurityPolicy(dev) }, { key: "X-Frame-Options", value: "DENY" }, ...fixed],

@@ -3,10 +3,12 @@
 import type { Api } from "@/components/ledger/useApi";
 import { notifyLedgerChanged } from "@/components/shell/AppShell";
 import { btn, Card, ErrorNote, Field, inputCls, Loading, Segmented, selectCls } from "@/components/ui/kit";
+import { useUnsaved } from "@/components/ui/unsaved";
 import type { HouseholdViewMode } from "@/lib/ledger/householdSettings";
 import type { FinancialProfileSettings } from "@/lib/profile/settings";
 import type { TaxProfile } from "@/lib/tax/profile";
 import { useEffect, useMemo, useState } from "react";
+import { partOf } from "@/lib/revision";
 
 /** Keeps the raw text while typing; commits only a complete, plausible year (or clears when emptied). */
 function BirthYearInput({ value, onCommit }: { value: number | undefined; onCommit: (n: number | undefined) => void }) {
@@ -71,6 +73,7 @@ export function HouseholdPanel({ api }: { api: Api }) {
     const d = { tax: JSON.stringify(tax) !== saved.tax, profile: JSON.stringify(profile) !== saved.profile, merge: mergeDate !== saved.mergeDate, view: view !== saved.view };
     return { ...d, any: d.tax || d.profile || d.merge || d.view };
   }, [tax, profile, mergeDate, view, saved]);
+  useUnsaved(dirty.any, "the household settings", "tab");
 
   if (error && !tax) return <ErrorNote>{error}</ErrorNote>;
   if (!tax || !profile) return <Loading />;
@@ -94,8 +97,13 @@ export function HouseholdPanel({ api }: { api: Api }) {
     setNotice(null);
     try {
       const notes: string[] = [];
-      if (dirty.tax) await api.call("/api/tax/profile", { method: "PUT", json: tax });
-      if (dirty.profile) await api.call("/api/profile/settings", { method: "PUT", json: profile });
+      if (dirty.tax) await api.call("/api/tax/profile", { method: "PUT", json: tax, base: JSON.parse(saved!.tax) });
+      if (dirty.profile) {
+        // Only the fields changed here: the rest belong to the pages that edit them.
+        const was = JSON.parse(saved!.profile) as FinancialProfileSettings;
+        const patch = Object.fromEntries(Object.entries(profile).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(was[k as keyof FinancialProfileSettings])));
+        await api.call("/api/profile/settings", { method: "PUT", json: patch, base: partOf(was, patch) });
+      }
       if (dirty.merge || dirty.view) {
         const r = await api.call<{ reclassified: number }>("/api/settings/household", { method: "PUT", json: { ...(dirty.merge ? { mergeDate } : {}), view } });
         if (dirty.merge) notes.push(`${r.reclassified} rows relabeled for the new merge date`);

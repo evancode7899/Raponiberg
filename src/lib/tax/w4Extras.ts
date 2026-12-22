@@ -32,8 +32,11 @@ export function walkShown(k: (typeof W4_WALK)[number], federal: Pick<W4Balance, 
 /** The W-4 lines the plan sets (the on-file ones are your entries, not figures). */
 export const W4_LINES = ["credits", "extraPerPaycheck", "ctAdditional", "ctReduced", "federalPerCheck", "federalAfter", "ctPerCheck", "ctAfter"] as const;
 
+/** Whether a W-4 can still change the year: the calendar's own year only (last year's paychecks are over even while it's a projection). */
+export const w4Year = (r: Pick<TaxReport, "year" | "today">) => Number(r.today.slice(0, 4)) === r.year;
+
 export function w4Cells(r: TaxReport, reach: W4Reach): W4Cell[] {
-  if (!r.isCurrentYear) return [];
+  if (!w4Year(r)) return [];
   const plan = planW4(r, { tooSoonCount: Number(reach), paidThrough: {} });
   const out: W4Cell[] = [];
   const tooSoon = plan.people.flatMap((p) => p.tooSoon).length;

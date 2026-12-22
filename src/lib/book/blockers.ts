@@ -118,9 +118,8 @@ export function netWorthAtBlockers(book: Book, date: string, accountIds?: string
  * quarter of the integrity timeline).
  */
 export function taxBlockers(book: Book, year: number, window?: { from: string; to: string }): Finding[] {
-  // Findings anywhere in a finished year bear on it, past the edge too (they're what it awaits);
-  // the year in progress runs to the edge, as its figures do.
-  const yearEnd = Number(book.today.slice(0, 4)) === year ? taxYearThrough(book, year) : minIso(`${year}-12-31`, book.today);
+  // Findings anywhere in a finished year bear on it; a year in progress runs to the edge, as its figures do.
+  const yearEnd = taxYearInProgress(book, year) ? taxYearThrough(book, year) : minIso(`${year}-12-31`, book.today);
   const from = window?.from ?? `${year}-01-01`;
   const to = window ? minIso(window.to, yearEnd) : yearEnd;
   const bankTo = window?.to ?? minIso(`${year + 1}-04-30`, book.horizon.cashFlow);
@@ -146,3 +145,27 @@ export function taxYearThrough(book: Book, year: number): string {
 
 /** Whether a tax year's figures run to December 31st (taxYearThrough): a finished year short of it is still awaiting statements. */
 export const yearProvenToEnd = (book: Book, year: number): boolean => taxYearThrough(book, year) === `${year}-12-31`;
+
+/**
+ * The year the ledger is in: the calendar's, except in the first weeks of a new year, while
+ * last year's December isn't on file. Until then last year is still the year to date (never
+ * eleven months shown as the whole), and the forecast still starts from its latest proven day.
+ */
+export function ledgerYear(book: Book): number {
+  const now = Number(book.today.slice(0, 4));
+  return taxYearThrough(book, now - 1) >= `${now - 1}-01-01` && !yearProvenToEnd(book, now - 1) ? now - 1 : now;
+}
+
+/**
+ * Whether a tax year is still a projection to its December 31st: this year, and last year
+ * until its statements reach that day or its federal return is on file. New Year's Day
+ * proves nothing by itself: the last estimated payment is still to be made (January 15), and
+ * the projection that worked it out on December 31st is as good the day after.
+ */
+export function taxYearInProgress(book: Book, year: number): boolean {
+  const now = Number(book.today.slice(0, 4));
+  if (year === now) return true;
+  // A year no statement reaches into has nothing to project from: it waits for them.
+  const reached = taxYearThrough(book, year) >= `${year}-01-01`;
+  return year === now - 1 && reached && !yearProvenToEnd(book, year) && !(book.taxDocs?.docs ?? []).some((d) => d.year === year && d.kind === "RETURN_FEDERAL" && !d.superseded);
+}

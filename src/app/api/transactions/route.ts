@@ -118,9 +118,12 @@ export async function GET(request: NextRequest) {
 
   // The stamp of the data read, taken before reading it: the row figures clear only against the sweep of this data.
   const stamp = dataStamp();
-  const [rows, matching, book] = await Promise.all([page(), prisma.transaction.findMany({ where, select: { id: true } }), getBook(prisma)]);
+  const [rows, matching, book] = await Promise.all([page(), prisma.transaction.findMany({ where, select: { id: true, amountCents: true } }), getBook(prisma)]);
+  // The matches past this page, as id and amount: a list's total is the sum of every match's own figure, loaded or not.
+  const listed = new Set(rows.map((r) => r.id));
+  const rest = sp.get("rest") === "1" ? matching.flatMap((r) => (listed.has(r.id) ? [] : [{ id: r.id, amountCents: r.amountCents }])) : [];
   return NextResponse.json(
-    { transactions: rows, total: bookTotalsFor(book, matching.map((r) => r.id)) },
+    { transactions: rows, rest, total: bookTotalsFor(book, matching.map((r) => r.id)) },
     { headers: { "x-data-stamp": stampTag(stamp) } },
   );
 }

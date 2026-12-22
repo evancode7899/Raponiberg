@@ -43,7 +43,7 @@ export function WalkAwayTab({ f, dollars, setDollars, walkBase }: FireProps & { 
           <NotFigure why="your settings">{`Stop working on Jan 1 of each year: draw ${pct(plan.withdrawalRate)} of net worth, pay federal tax (real brackets, standard deduction, indexed at ${pct(plan.inflation)}) and ${plan.stateTaxRate == null ? "Connecticut income tax (its real brackets)" : `${pct(plan.stateTaxRate)} state tax on the taxable part`}. Every dollar drawn is taxed as ordinary income, which is conservative for Roth and taxable money.`}</NotFigure>
         }
       >
-        <WhatIf why="walking away on Jan 1 of each future year, on the plan's projection" className={table.wrap}>
+        <WhatIf why="walking away on Jan 1 of each future year, on the plan's projection" className={table.wrap} scrolls>
           <table className={`${table.table} min-w-[52rem]`}>
             <thead className={table.head}>
               <tr>

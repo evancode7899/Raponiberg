@@ -164,7 +164,7 @@ function CardTile({ c, cf, onOpen }: { c: CardScore; cf: CardFigures; onOpen: ()
                 <ProofValue proof={k("capture")}>{pct(c.captureRate)}</ProofValue> <span className="text-muted">· <ProofValue proof={k("perks")}>{money(c.perksValueCents)}</ProofValue> used</span>
               </dd>
               <dd className="pt-1">
-                <Meter used={c.captureRate} of={1} tone={c.captureRate >= 0.75 ? "pos" : c.captureRate >= 0.4 ? "warn" : "neg"} />
+                <Meter label="Perks used" used={c.captureRate} of={1} tone={c.captureRate >= 0.75 ? "pos" : c.captureRate >= 0.4 ? "warn" : "neg"} />
               </dd>
             </>
           )}
@@ -301,7 +301,7 @@ function CardDetail({ c, year, cf }: { c: CardScore; year: number; cf: CardFigur
                   <div className="num text-xs">
                     <ProofValue proof={cf.perk(c.accountId, p.id, "used")}>{formatUsdCents(p.usedCents)}</ProofValue> <span className="text-muted">/ <ProofValue proof={cf.perk(c.accountId, p.id, "allowance")}>{usd0(p.allowanceCents)}</ProofValue></span>
                   </div>
-                  <Meter used={p.usedCents} of={p.allowanceCents} tone={p.missedCents > 0 ? (p.usedCents > 0 ? "warn" : "neg") : "pos"} />
+                  <Meter label={`${p.name} used`} used={p.usedCents} of={p.allowanceCents} tone={p.missedCents > 0 ? (p.usedCents > 0 ? "warn" : "neg") : "pos"} />
                 </div>
               </li>
             ))}

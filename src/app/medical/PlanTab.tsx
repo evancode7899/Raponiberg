@@ -74,7 +74,7 @@ export function PlanView({ p, uses, fig }: { p: HealthPlan; uses: LimitUse[]; fi
             <table className={table.table}>
               <thead>
                 <tr className={table.head}>
-                  <th className={table.th} />
+                  <td className={table.th} />
                   <th className={table.thR}>{outNet ? "In network, each" : "Each person"}</th>
                   <th className={table.thR}>{outNet ? "In network, family" : "Family"}</th>
                   {outNet && <th className={table.thR}>Out of network, each</th>}

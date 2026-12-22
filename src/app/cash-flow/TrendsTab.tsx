@@ -414,7 +414,7 @@ function Momentum({ ctx, hi }: { ctx: Ctx; hi: number }) {
                 <th className={table.th}>Category</th>
                 <th className={table.thR}>Before</th>
                 <th className={table.thR}>Lately</th>
-                <th className={`${table.th} w-[30%]`} />
+                <td className={`${table.th} w-[30%]`} />
                 <th className={table.thR}>Change</th>
               </tr>
             </thead>

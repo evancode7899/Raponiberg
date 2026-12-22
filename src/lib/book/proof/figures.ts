@@ -435,11 +435,16 @@ export function accountLimitsFigures(r: TaxAccountsReport): PageFigure[] {
       ...amount({ account: "k401", personId }, p.k401.total),
       f({ account: "k401", personId, figure: "limit" }, p.k401.limit),
       ...(!p.k401.excess && p.k401.room ? [f({ account: "k401", personId, figure: "room" }, p.k401.room)] : []),
-      ...amount({ account: "hsa", personId }, p.hsa.total),
-      f({ account: "hsa", personId, figure: "limit" }, p.hsa.limit),
+      // Someone no HSA plan covers, with nothing paid in, has a sentence in place of the meter.
+      ...(p.hsa.coverage === "NONE" && !p.hsa.total.ytd && !p.hsa.total.projected
+        ? []
+        : [
+            ...amount({ account: "hsa", personId }, p.hsa.total),
+            f({ account: "hsa", personId, figure: "limit" }, p.hsa.limit),
+            ...amount({ account: "hsa", personId, part: "employee" }, p.hsa.employee),
+            ...amount({ account: "hsa", personId, part: "employer" }, p.hsa.employer),
+          ]),
       ...(p.hsa.coverage !== "NONE" ? [f({ account: "hsa", personId, figure: "room" }, p.hsa.room)] : []),
-      ...amount({ account: "hsa", personId, part: "employee" }, p.hsa.employee),
-      ...amount({ account: "hsa", personId, part: "employer" }, p.hsa.employer),
       f({ account: "ira", personId, figure: "used" }, p.ira.total),
       f({ account: "ira", personId, figure: "limit" }, p.ira.limit),
       f({ account: "ira", personId, figure: "room" }, p.ira.room),
@@ -457,11 +462,11 @@ export function accountLimitsFigures(r: TaxAccountsReport): PageFigure[] {
     for (const c of p.ira.contributions) out.push(f({ account: "ira", personId, figure: "contributed", item: c.account }, c.cents));
     if (p.ira.rothDirectShare > 0 && p.ira.rothDirectShare < 1) out.push(r$({ account: "ira", personId, figure: "roth-share" }, p.ira.rothDirectShare));
     if (p.ira.deductibleShare > 0 && p.ira.deductibleShare < 1) out.push(r$({ account: "ira", personId, figure: "deductible-share" }, p.ira.deductibleShare));
-    out.push(
-      f({ account: "backdoor", personId, figure: "converted" }, p.backdoor.conversions),
-      f({ account: "backdoor", personId, figure: "basis" }, p.backdoor.basis),
-      f({ account: "backdoor", personId, figure: "taxable" }, p.backdoor.taxableConversion),
-    );
+    // A year with no conversion says so in words; the taxable part is a figure only when there is one.
+    if (p.backdoor.conversions > 0) {
+      out.push(f({ account: "backdoor", personId, figure: "converted" }, p.backdoor.conversions), f({ account: "backdoor", personId, figure: "basis" }, p.backdoor.basis));
+      if (p.backdoor.taxableConversion > 0) out.push(f({ account: "backdoor", personId, figure: "taxable" }, p.backdoor.taxableConversion));
+    }
     if (p.backdoor.pretaxIraCents > 0) for (const a of p.backdoor.pretaxAccounts) out.push(f({ account: "backdoor", personId, figure: "pretax", item: a.name }, a.cents));
   }
   return out;

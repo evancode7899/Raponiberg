@@ -236,7 +236,9 @@ export function needDerived(page: InsuranceInput): DerivedFigure[] {
   const living = need.living;
   const side = (what: "assets" | "debts"): Partial<ChainLine> => (b ? { source: "proven", link: { label: `Net worth's ${what} on ${b.asOf}`, descriptor: { report: "net-worth", metric: "balance", date: b.asOf, side: what } } } : {});
   const livingLines = living ? [ln(`A typical month's living cost, ${living.from} to ${living.to} (${living.months} months, as Cash flow counts it)`, c(living.monthlyCents)), ln(`× 12 months × ${need.years} years (yours to set)`, t(String(12 * need.years)), "×"), ln("Years of living cost", c(g?.livingCents ?? living.monthlyCents * 12 * need.years), "=")] : [];
-  const neededLines = g && b ? [ln("Years of living cost", c(g.livingCents)), ln("Debts on the proven date", c(b.debtsCents), "+", side("debts")), ln("What the accounts hold", c(b.assetsCents), "−", side("assets")), ln("Cover needed (never below zero)", c(g.neededCents), "=")] : [];
+  // More on hand than the need: the chain adds the excess back, so its parts still come to the zero shown.
+  const over = g && b ? g.neededCents - (g.livingCents + b.debtsCents - b.assetsCents) : 0;
+  const neededLines = g && b ? [ln("Years of living cost", c(g.livingCents)), ln("Debts on the proven date", c(b.debtsCents), "+", side("debts")), ln("What the accounts hold", c(b.assetsCents), "−", side("assets")), ...(over > 0 ? [ln("What the accounts hold beyond the need: cover needed is never below zero", c(over), "+")] : []), ln("Cover needed", c(g.neededCents), "=")] : [];
   return [
     { figure: "need-living", describes: `${need.years} years of today's living cost`, value: living ? c(living.monthlyCents * 12 * need.years) : null, lines: livingLines },
     { figure: "need-needed", describes: "Cover needed: years of living cost and the debts, less what the accounts already hold", value: g ? c(g.neededCents) : null, lines: neededLines },

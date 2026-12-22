@@ -179,7 +179,7 @@ export function RentVsBuyTab({ ins, patch, goToBudget, funds }: { ins: HomeBudge
           </Card>
 
           <Card title="Year by year">
-            <WhatIf why="buying vs renting, year by year" className="max-h-[360px] overflow-auto">
+            <WhatIf why="buying vs renting, year by year" className="max-h-[360px] overflow-auto" scrolls>
               <table className={`${table.table} min-w-[640px]`}>
                 <thead className={table.head}>
                   <tr>

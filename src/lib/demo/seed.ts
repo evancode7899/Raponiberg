@@ -9,6 +9,8 @@ import { hsaFilePath } from "../hsa/store.ts";
 import { healthPlansFile } from "../medical/plans.ts";
 import { forecastSnapshotsFile } from "../forecast/snapshots.ts";
 import { medicalDocsFile } from "../medical/store.ts";
+import { k1DetailsFilePath } from "../tax/k1DetailStore.ts";
+import { taxDocsFile } from "../taxdocs/store.ts";
 import { insuranceDocsFile } from "../insurance/store.ts";
 import { commitDocument } from "../ingest/commitDocument.ts";
 import { refreshDerived } from "../ledger/maintenance.ts";
@@ -25,7 +27,8 @@ import { demoScenarios } from "./scenarios.ts";
  * transfers and links the pay stubs to their deposits. The bonus letters go where the
  * Bonuses page reads them (data/demo/bonus-awards.json for the demo), the HSA receipts log
  * where the HSA page does (data/demo/hsa-expenses.json), the health plan and EOBs where
- * the Book reads them (data/demo/medical-plans.json, medical-documents.json), and a few saved
+ * the Book reads them (data/demo/medical-plans.json, medical-documents.json), the filed return and K-1
+ * where the tax pages do (data/demo/tax-documents.json, k1-details.json), and a few saved
  * scenarios where the Scenarios page reads them (data/demo/scenarios.json).
  */
 export async function seedDemo(db: PrismaClient, opts: DemoOptions = {}): Promise<{ documents: number; transactions: number }> {
@@ -40,6 +43,10 @@ export async function seedDemo(db: PrismaClient, opts: DemoOptions = {}): Promis
   writeFileSync(medicalDocsFile(), JSON.stringify(data.medical.docs, null, 1) + "\n");
   writeFileSync(healthPlansFile(), JSON.stringify(data.medical.plans, null, 2) + "\n");
   writeFileSync(insuranceDocsFile(), JSON.stringify(data.insurance, null, 1) + "\n");
+  if (data.tax) {
+    writeFileSync(taxDocsFile(), JSON.stringify(data.tax.docs, null, 1) + "\n");
+    writeFileSync(k1DetailsFilePath(), JSON.stringify(data.tax.k1Details, null, 2) + "\n");
+  }
   writeFileSync(forecastSnapshotsFile(), JSON.stringify({ version: 1, snapshots: data.forecastSnapshots }, null, 2) + "\n");
   writeScenarios(demoScenarios());
   for (const doc of data.documents) {

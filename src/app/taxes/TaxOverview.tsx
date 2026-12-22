@@ -68,7 +68,7 @@ export function TaxOverview({ r, onGo }: { r: TaxResponse; onGo: (tab: Tab) => v
   const separateRef = sumOf(filers.map((c) => estOf(r, "all.totalTaxes", lineValue("all.totalTaxes", c, cols) ?? 0, c.id)), separate);
   const fig = (ref: ProofRef, text: string) => <ProofValue proof={ref}>{text}</ProofValue>;
   const savings = (cents: number) => fig(compositeOf("diff", cents >= 0 ? [separateRef, jointRef] : [jointRef, separateRef], { cents: Math.abs(cents) }), usd(Math.abs(cents)));
-  const past = !r.isCurrentYear && Number(r.today.slice(0, 4)) > r.year;
+  const past = !r.inProgress && Number(r.today.slice(0, 4)) > r.year;
 
   return (
     <div className="flex flex-col gap-4">
@@ -95,17 +95,17 @@ export function TaxOverview({ r, onGo }: { r: TaxResponse; onGo: (tab: Tab) => v
 
       <div className="grid gap-4 lg:grid-cols-2">
         <NextThousand r={r} />
-        {r.isCurrentYear ? <Calendar r={r} /> : <FiledVerdict r={r} onGo={onGo} />}
+        {r.inProgress ? <Calendar r={r} /> : <FiledVerdict r={r} onGo={onGo} />}
       </div>
       <div className="grid gap-4">
         <Brackets r={r} />
         {r.moved && <WhyMoved r={r} m={r.moved} />}
       </div>
 
-      {r.isCurrentYear && <ForecastBasis r={r} onGo={onGo} />}
+      {r.inProgress && <ForecastBasis r={r} onGo={onGo} />}
 
       <Card
-        title={r.isCurrentYear ? "Do we need a true-up payment this year?" : "Underpayment check"}
+        title={r.inProgress ? "Do we need a true-up payment this year?" : "Underpayment check"}
         subtitle={
           <NotFigure why="the safe-harbor rule, set by tax law">{`Penalty-free if withholding plus estimated payments reach the safe harbor: the smaller of 90% of ${r.year} tax or 100%/110% of ${r.year - 1} tax. Withholding counts as paid evenly through the year, so extra withholding in the last paychecks still fixes a shortfall; an estimated payment is due ${formatDate(r.plan.q4DueDate)}.`}</NotFigure>
         }
@@ -191,8 +191,8 @@ export function TaxOverview({ r, onGo }: { r: TaxResponse; onGo: (tab: Tab) => v
       </div>
 
       <Card
-        title={r.isCurrentYear ? `Projected ${r.year} W-2s` : `${r.year} W-2s`}
-        subtitle={r.isCurrentYear ? "What each employer's W-2 should show in January: the latest stub's year-to-date totals plus the paychecks still to come." : "The W-2s on file, else each employer's last stub of the year."}
+        title={r.inProgress ? `Projected ${r.year} W-2s` : `${r.year} W-2s`}
+        subtitle={r.inProgress ? "What each employer's W-2 should show in January: the latest stub's year-to-date totals plus the paychecks still to come." : "The W-2s on file, else each employer's last stub of the year."}
         actions={
           <button type="button" className={btn.secondary} onClick={() => onGo("income")}>
             Details
@@ -219,7 +219,7 @@ function Hero({ r, onGo }: { r: TaxResponse; onGo: (tab: Tab) => void }) {
   const derived = useMemo(() => taxesDerived(r), [r]);
   const bucket = (id: string): ProofRef => derivedTarget("taxes", derived, "overview", cellKey(r.year, "bucket", id));
   const gross = estOf(r, "all.earnedPlusInvestment", b.gross);
-  const past = !r.isCurrentYear && Number(r.today.slice(0, 4)) > r.year;
+  const past = !r.inProgress && Number(r.today.slice(0, 4)) > r.year;
   const segments: (ShareSegment & { short: string })[] = [
     { id: "kept", label: "Take-home + savings", short: "you keep", cents: b.kept, color: "var(--chart-series-2)", proof: bucket("kept") },
     { id: "federal", label: "Federal income tax", short: "federal", cents: b.federal, color: "var(--chart-series-0)", proof: bucket("federal") },
@@ -229,7 +229,7 @@ function Hero({ r, onGo }: { r: TaxResponse; onGo: (tab: Tab) => void }) {
     { id: "payroll", label: "Social Security, Medicare, paid leave", short: "payroll", cents: b.payroll, color: "var(--chart-series-3)", proof: bucket("payroll") },
   ];
   const per100 = (c: number) => (b.gross > 0 ? Math.round((c / b.gross) * 100) : 0);
-  const word = r.isCurrentYear ? "projected" : past ? (r.documents?.filed.federal ? "as filed" : "full year") : "estimated";
+  const word = r.inProgress ? "projected" : past ? (r.documents?.filed.federal ? "as filed" : "full year") : "estimated";
   const check = r.documents?.check;
   const reproduced = check && [check.summary.federal, check.summary.ct, check.summary.ny].every((s) => s == null || s === "MATCH" || s === "ROUNDING");
 
@@ -771,7 +771,7 @@ function ProjectedW2s({ r }: { r: TaxResponse }) {
   const cell = useCells(r);
   const cols = r.people.flatMap((p) => p.payroll.map((e) => ({ who: p.name, p, e })));
   if (!cols.length) return <p className="text-sm text-muted">No pay stubs this year.</p>;
-  const proj = r.isCurrentYear;
+  const proj = r.inProgress;
   // Each box is the employer's own income cell (lib/tax/incomeExtras), year to date and projected.
   const row = (label: string, box: string, f: (w: (typeof cols)[number]["e"]["w2Ytd"]) => number, help?: string) => ({
     label,
@@ -827,7 +827,9 @@ function Brackets({ r }: { r: TaxResponse }) {
             <tr>
               <th className={table.th}>Bracket</th>
               <th className={table.th}>By law</th>
-              <th className={`${table.th} w-[30%]`} aria-label="How full" />
+              <th className={`${table.th} w-[30%]`}>
+                <span className="sr-only">How full</span>
+              </th>
               <th className={table.thR}>Income in it</th>
               <th className={table.thR}>Tax on it</th>
             </tr>
@@ -873,7 +875,7 @@ function WhyMoved({ r, m }: { r: TaxResponse; m: TaxMoved }) {
     Math.round(cents / 100) ? <ProofValue proof={derivedTarget("taxes", derived, "moved", `${m.year}|${row}|${col}`)}>{signed && cents > 0 ? `+${usd(cents)}` : usd(cents)}</ProofValue> : "—";
   const moved = [...m.rows].sort((a, b) => Math.abs(b.deltaCents) - Math.abs(a.deltaCents));
   return (
-    <Card title={`Why tax moved from ${m.prior}`} subtitle={`The total tax on each year's return in its parts${r.isCurrentYear ? ` (${m.year} projected to December 31)` : ""}, the biggest change first. The changes add up to the change in the total.`}>
+    <Card title={`Why tax moved from ${m.prior}`} subtitle={`The total tax on each year's return in its parts${r.inProgress ? ` (${m.year} projected to December 31)` : ""}, the biggest change first. The changes add up to the change in the total.`}>
       <div className={table.wrap}>
         <table className={`${table.table} min-w-[36rem]`}>
           <thead className={table.head}>

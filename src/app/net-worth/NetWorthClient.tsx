@@ -13,6 +13,7 @@ import { compositeOf, type ProofTarget, type ProofRef } from "@/components/ui/pr
 import { ProofValue } from "@/components/ui/proof/ProofValue";
 import { btn, Card, EmptyState, ErrorNote, Loading, NotFigure, PageBody, Segmented, StatCell, StatGrid, table, Tabs, useTabParam } from "@/components/ui/kit";
 import { netWorthRecords, roundMark } from "@/lib/book/reports/records";
+import { niceAxis } from "@/lib/chartSeries";
 import { axisUsd, EM_DASH, formatPercentRatio, formatUsd, NA, usd0, usdDelta } from "@/lib/formatMoney";
 import type { BlockerRef } from "@/lib/book/reports/blockerRef";
 import { addDays } from "@/lib/dates/isoDate";
@@ -278,8 +279,9 @@ function Overview({ r, changes }: { r: NetWorthReport; changes: NetWorthChangesR
   };
   const cur = r.current.blockers;
   const flagged = periods.filter((p) => p.household.quality === "INTERPOLATED" || p.household.quality === "STALE");
-  const minY = Math.min(0, ...periods.map((p) => p.byGroup.filter((g) => g.closingCents < 0).reduce((s, g) => s + g.closingCents, 0) / 100));
-  const yFloor = minY < 0 ? Math.floor((minY * 1.5) / 10_000) * 10_000 : 0;
+  // The axis spans the stacks as drawn and the net worth line, from zero, on round ticks.
+  const stack = (row: (typeof rows)[number], debts: boolean) => groups.filter((g) => isDebt(g) === debts).reduce((s, g) => s + Number(row[g] ?? 0), 0);
+  const axis = niceAxis([0, ...rows.flatMap((row) => [stack(row, true), stack(row, false), row.total as number | null])], 6);
   const { assetsCents: assets, debtsCents: debts } = r.summary;
   const t12 = trailing(r);
   const mergeLabel = periods.find((p) => p.start <= r.mergeDate && r.mergeDate <= p.end)?.label;
@@ -293,7 +295,7 @@ function Overview({ r, changes }: { r: NetWorthReport; changes: NetWorthChangesR
 
   return (
     <>
-      <BlockedNote what={`net worth as of ${r.current.asOf}`} blockers={cur} />
+      <BlockedNote what={`net worth as of ${mdyy(r.current.asOf)}`} blockers={cur} />
       <StatGrid cols={6}>
         <StatCell
           label="Net worth"
@@ -301,7 +303,7 @@ function Overview({ r, changes }: { r: NetWorthReport; changes: NetWorthChangesR
           proof={balanceProof(r.current.asOf, r.current.totalCents)} blockers={cur} quality={r.current.quality}
           sub={
             <>
-              as of {r.current.asOf}
+              as of {mdyy(r.current.asOf)}
             </>
           }
         />
@@ -320,7 +322,7 @@ function Overview({ r, changes }: { r: NetWorthReport; changes: NetWorthChangesR
 
       <Card
         title="Net worth by month-end"
-        subtitle={`Stacked by account type, debts below zero. Every account is valued on the same calendar month-ends: exact for bank and card accounts, spread evenly inside investment statements. Proven through ${r.provenThrough}; month-ends that can't be proven are left blank (see Integrity).`}
+        subtitle={`Stacked by account type, debts below zero. Every account is valued on the same calendar month-ends: exact for bank and card accounts, spread evenly inside investment statements. Proven through ${mdyy(r.provenThrough)}; month-ends that can't be proven are left blank (see Statements › Issues).`}
         actions={
           <Segmented view
             size="xs"
@@ -338,7 +340,7 @@ function Overview({ r, changes }: { r: NetWorthReport; changes: NetWorthChangesR
             <ComposedChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid {...ui.grid} />
               <XAxis dataKey="label" {...ui.xAxis} minTickGap={28} />
-              <YAxis {...ui.yAxis} tickFormatter={axisUsd} domain={[yFloor, "auto"]} allowDataOverflow />
+              <YAxis {...ui.yAxis} tickFormatter={axisUsd} domain={axis?.domain ?? ["auto", "auto"]} ticks={axis?.ticks} />
               <Tooltip
                 {...ui.tooltip}
                 formatter={(v, name, item) => [
@@ -738,7 +740,7 @@ function Returns({ r, api }: { r: NetWorthReport; api: Api }) {
                   return (
                     <tr key={x.accountId} className={table.trHover}>
                       <td className={table.td}>{a?.name}</td>
-                      <td className={`${table.td} num text-xs text-muted`} title={x.limited ? "Earlier periods for this account can't be proven (see Integrity)" : undefined}>
+                      <td className={`${table.td} num text-xs text-muted`} title={x.limited ? "Earlier periods for this account can't be proven (see Statements › Issues)" : undefined}>
                         {x.from} → {a?.lastDay}
                         {x.limited && <span className="ml-1 text-warn">(earlier history unproven)</span>}
                       </td>

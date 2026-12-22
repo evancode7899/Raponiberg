@@ -1,10 +1,10 @@
-import { AUDIT_ACTOR_APP, logAuditEvent } from "@/lib/audit/logAuditEvent";
 import { checkApiAuth } from "@/lib/auth/checkApiSecret";
 import { cachedBuilt, jsonBody } from "@/lib/book/cache";
 import { buildGoals, goalForecastOf } from "@/lib/book/reports/goals";
 import { prisma } from "@/lib/db";
 import { loadForecast } from "@/lib/forecast/load";
 import { GOALS_KEY, normalizeGoals } from "@/lib/goals/settings";
+import { putDocument } from "@/lib/savedDocument";
 import { loadJsonSetting, saveJsonSetting } from "@/lib/settingsStore";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -30,12 +30,12 @@ export async function PUT(request: NextRequest) {
   if (!checkApiAuth(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const body = await request.json().catch(() => null);
-  if (!body || typeof body !== "object") {
-    return NextResponse.json({ error: "Expected { goals: [...] }" }, { status: 400 });
-  }
-  const before = await loadJsonSetting(prisma, GOALS_KEY, normalizeGoals);
-  const saved = await saveJsonSetting(prisma, GOALS_KEY, body, normalizeGoals);
-  await logAuditEvent({ action: "goals_updated", actor: AUDIT_ACTOR_APP, before, after: saved, payload: { goals: saved.goals.length } });
-  return NextResponse.json(saved);
+  return putDocument(request, {
+    key: GOALS_KEY,
+    what: "Your savings goals",
+    needs: { goals: "list" },
+    load: () => loadJsonSetting(prisma, GOALS_KEY, normalizeGoals),
+    save: (body) => saveJsonSetting(prisma, GOALS_KEY, body, normalizeGoals),
+    audit: (saved) => ({ action: "goals_updated", payload: { goals: saved.goals.length } }),
+  });
 }

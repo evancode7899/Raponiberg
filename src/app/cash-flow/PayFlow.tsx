@@ -60,7 +60,7 @@ export function PayFlowCard({ ctx }: { ctx: Ctx }) {
       }
     >
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className="h-[280px] min-w-0" aria-label="Pay, from where it came to where it went">
+        <div className="h-[280px] min-w-0" role="group" aria-label="Pay, from where it came to where it went">
           <RechartsResponsive>
             <Sankey
               data={{ nodes, links }}

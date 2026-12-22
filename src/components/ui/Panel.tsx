@@ -5,6 +5,7 @@ import { PANEL_ABOUT } from "@/components/ui/panelAbout";
 import { linkOf, rowsMatching, rowsShown, sameLink, type DeskLink } from "@/lib/deskLinks";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { leaving } from "./unsaved";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 /** A row's link, read off the page its open link goes to (lib/deskLinks.ts). */
@@ -269,7 +270,7 @@ function PanelLine({ panel, code }: { panel: React.RefObject<HTMLElement | null>
             const first = [...(panel.current?.querySelectorAll<HTMLElement>("[data-desk-row]:not([data-line-hidden])") ?? [])][0];
             if (first && line.trim()) return first.querySelector<HTMLElement>("[data-desk-open]")?.click();
             const s = suggest(line)[0];
-            if (s && !s.action && !s.proof && s.href) router.push(s.href);
+            if (s && !s.action && !s.proof && s.href) leaving("page", () => router.push(s.href));
           }
         }}
       />

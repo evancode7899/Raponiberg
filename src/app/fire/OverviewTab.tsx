@@ -134,8 +134,8 @@ function Progress({ f, pf, d }: { f: FireProps["f"]; pf: FireProof; d: FireData 
           )}
         </div>
       </div>
-      <div className="relative mt-6 mb-5 h-3 rounded-full bg-surface-3" role="meter" aria-valuenow={Math.round(now.progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Progress to FI">
-        <div className="h-3 rounded-full bg-accent" style={{ width: at(now.netWorth) }} />
+      <div className="relative mt-6 mb-5 h-3 rounded-full bg-surface-3">
+        <div className="h-3 rounded-full bg-accent" role="meter" aria-valuenow={Math.min(100, Math.round(now.progress * 100))} aria-valuemin={0} aria-valuemax={100} aria-label="Progress to FI" style={{ width: at(now.netWorth) }} />
         {marks.map((m) => (
           <div key={m.label} className="absolute -top-1.5 h-6 w-0.5 bg-fg-2" style={{ left: at(m.v) }} title={`${m.label} FIRE: ${usd(m.v)}`}>
             <span className="absolute -top-4 left-1/2 -translate-x-1/2 whitespace-nowrap text-[10px] font-medium text-fg-2">{m.label}</span>

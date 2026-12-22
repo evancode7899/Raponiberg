@@ -3,7 +3,7 @@
 import { askDanger, notify } from "@/components/ui/Feedback";
 import { BlockedNote, BlockedValue } from "@/components/ledger/Blocked";
 import { ApiSecretField } from "@/components/ledger/LedgerBits";
-import { cachedResponse, useApi } from "@/components/ledger/useApi";
+import { cachedResponse, useApi, useSaveQueue } from "@/components/ledger/useApi";
 import { Badge, btn, Callout, Card, Drawer, EmptyState, ErrorNote, Field, inputCls, Loading, MoneyInput, NotFigure, PageBody, table, WhatIf, type Tone } from "@/components/ui/kit";
 import { ProofValue } from "@/components/ui/proof/ProofValue";
 import { compositeOf, type ProofTarget } from "@/components/ui/proof/context";
@@ -122,12 +122,20 @@ export function GoalsClient({ requiresApiSecret }: { requiresApiSecret: boolean 
     if (api.ready) load();
   }, [api, load]);
 
+  const put = useSaveQueue(useCallback((next: Data["settings"], base: Data["settings"]) => api.call<Data["settings"]>("/api/goals", { method: "PUT", json: next, base }), [api]));
   const saveGoals = async (goals: Goal[]) => {
+    if (!data) return;
+    const base = data.settings;
+    const next = { ...base, goals };
+    // Drawn from at once, so a second click builds on the first.
+    setData({ ...data, settings: next });
     try {
-      await api.call("/api/goals", { method: "PUT", json: { goals } });
+      await put(next, base);
+      setError(null);
       load();
     } catch (e) {
       setError((e as Error).message);
+      load();
     }
   };
   const goals = data?.settings.goals ?? [];
@@ -280,6 +288,7 @@ function Roadmap({ r }: { r: GoalsReport }) {
                     className="absolute bottom-1 top-4 w-0.5 -translate-x-1/2 rounded bg-fg-2"
                     style={{ left: `${pct(g.goal.targetDate)}%` }}
                     title={`Target: ${fmtMonth(g.goal.targetDate)}`}
+                    role="img"
                     aria-label={`Target ${fmtMonth(g.goal.targetDate)}`}
                   />
                 )}
@@ -640,7 +649,7 @@ function BurnUp({ g }: { g: GoalProgress }) {
   return (
     <div className="mt-2 h-12 w-full min-w-0" title={`What the goal counted at each month-end since ${g.history[0]!.date}`} aria-hidden>
       <RechartsResponsive>
-        <LineChart data={g.history} margin={{ top: 2, right: 2, left: 2, bottom: 2 }}>
+        <LineChart accessibilityLayer={false} data={g.history} margin={{ top: 2, right: 2, left: 2, bottom: 2 }}>
           <YAxis hide domain={[0, top || 1]} />
           {g.targetCents != null && <ReferenceLine y={g.targetCents} stroke={chart.axisLine} strokeDasharray="3 3" />}
           <Line dataKey="cents" stroke={chart.lineBalance} strokeWidth={1.5} dot={false} isAnimationActive={false} />

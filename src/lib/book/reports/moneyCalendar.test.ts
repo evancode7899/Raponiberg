@@ -146,6 +146,16 @@ describe("money calendar", () => {
     expect(fed?.proof).toEqual({ report: "tax-estimate", year: 2025, basis: "projected", key: "fed.balance" });
   });
 
+  it("keeps a 401(k)'s amount per paycheck out of its words, with the proof Account limits has", () => {
+    const sam = buildTaxAccounts(book, 2026, settings).people.find((p) => p.id === "sam")!;
+    const item = r.items.find((i) => i.id === "2026-k401-sam")!;
+    if (sam.k401.perPaycheckToMax && sam.remainingPaychecks)
+      expect(item.pace).toEqual({ cents: sam.k401.perPaycheckToMax, paychecks: sam.remainingPaychecks, proof: { report: "account-limits", year: 2026, account: "k401", personId: "sam", figure: "per-paycheck" } });
+    else expect(item.pace).toBeUndefined();
+    // Words carry no money: a figure in them would have no proof.
+    for (const i of r.items.filter((x) => x.kind === "save")) expect(i.detail).not.toMatch(/\$\s?\d/);
+  });
+
   it("keeps last year's Q4 estimate through its due date in January", () => {
     const jan = { ...book, today: "2026-01-05" };
     const late = buildMoneyCalendar(jan.today, yearsOf(jan));

@@ -92,7 +92,7 @@ export function InputsPanel({
   const loan = ins.budgetHomePrice * (1 - ins.budgetDownPaymentPct);
 
   return (
-    <aside className="app-scroll order-last min-w-0 rounded-lg lg:order-first border border-line bg-surface shadow-[var(--shadow)] lg:sticky lg:top-14 lg:max-h-[calc(100dvh-4.5rem)] lg:overflow-y-auto">
+    <aside aria-label="Home budget inputs" className="app-scroll order-last min-w-0 rounded-lg lg:order-first border border-line bg-surface shadow-[var(--shadow)] lg:sticky lg:top-14 lg:max-h-[calc(100dvh-4.5rem)] lg:overflow-y-auto">
       <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
         <span className="text-[13px] font-semibold text-fg">Inputs</span>
         <button type="button" className={`${btn.ghost} !px-2 !py-0.5 text-[11px]`} onClick={onReset} title="Every input back to its default, cash linked to net worth again">

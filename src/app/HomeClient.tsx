@@ -5,6 +5,7 @@ import { ApiSecretField } from "@/components/ledger/LedgerBits";
 import { cachedResponse, useApi } from "@/components/ledger/useApi";
 import { btn, Card, Drawer, ErrorNote, Loading, PageBody, usePersistentState } from "@/components/ui/kit";
 import { notify } from "@/components/ui/Feedback";
+import type { BackupStatus } from "@/lib/backup/auto";
 import type { Mark } from "@/lib/marks";
 import { Desk } from "@/components/ui/Panel";
 import { compositeOf } from "@/components/ui/proof/context";
@@ -40,6 +41,12 @@ export function HomeClient({ requiresApiSecret }: { requiresApiSecret: boolean }
   const [marks, setMarks] = useState<Mark[] | null>(() => cachedResponse<{ marks: Mark[] }>(FEED)?.marks ?? null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Mark[]>([]);
+  // Whether the automatic backups are working (null: they are, or this server makes none).
+  const [backup, setBackup] = useState<string | null>(null);
+  useEffect(() => {
+    if (!api.ready) return;
+    api.call<BackupStatus>("/api/system/backup").then((s) => setBackup(s.problem)).catch(() => {});
+  }, [api]);
   // The Trust panel: asked again while the proof sweep of this data is still running.
   const [trust, setTrust] = useState<TrustPanelBody | null>(null);
   useEffect(() => {
@@ -94,7 +101,7 @@ export function HomeClient({ requiresApiSecret }: { requiresApiSecret: boolean }
             <ErrorNote>{error}</ErrorNote>
           </div>
         )}
-        <Terminal d={data} b={brief} upcoming={upcoming?.due ?? NONE} marks={marks} decide={decide} done={done} hsa={upcoming?.hsaReimbursableCents ?? null} trust={trust} />
+        <Terminal d={data} b={brief} upcoming={upcoming?.due ?? NONE} marks={marks} decide={decide} done={done} hsa={upcoming?.hsaReimbursableCents ?? null} trust={trust} backup={backup} />
       </>
     );
   return (
@@ -121,7 +128,7 @@ const NONE: BriefingDue[] = [];
 /** The calendar's dates and the rest, by date: what's done last. */
 const byDate = (a: BriefingDue, b: BriefingDue) => Number(a.done) - Number(b.done) || a.date.localeCompare(b.date);
 
-function Terminal({ d, b, upcoming, marks, decide, done, hsa, trust }: { d: Summary; b: Briefing | null; upcoming: BriefingDue[]; marks: Mark[] | null; decide: FeedDecide | null; done: Mark[]; hsa: number | null; trust: TrustPanelBody | null }) {
+function Terminal({ d, b, upcoming, marks, decide, done, hsa, trust, backup }: { d: Summary; b: Briefing | null; upcoming: BriefingDue[]; marks: Mark[] | null; decide: FeedDecide | null; done: Mark[]; hsa: number | null; trust: TrustPanelBody | null; backup: string | null }) {
   const [view, setView] = usePersistentState<{ range: Range; average: boolean }>("pf-desk-view", () => ({ range: "all", average: false }));
   const [keys, setKeys] = useState(false);
   const due = useMemo(() => {
@@ -172,7 +179,7 @@ function Terminal({ d, b, upcoming, marks, decide, done, hsa, trust }: { d: Summ
         )}
         <TrustPanel t={trust} />
       </Desk>
-      <Status d={d} onKeys={() => setKeys(true)} />
+      <Status d={d} backup={backup} onKeys={() => setKeys(true)} />
       <Drawer open={keys} onClose={() => setKeys(false)} title="Keys on the Dashboard" subtitle="Every page's keys are on Help." width="24rem">
         <dl className="divide-y divide-line text-[13px]">
           {DASHBOARD_KEYS.map(([k, what]) => (
@@ -265,9 +272,11 @@ function Tape({ d, b, due }: { d: Summary; b: Briefing | null; due: BriefingDue[
 }
 
 /** One line: the dates everything is proven through, what needs you, and the keys. */
-function Status({ d, onKeys }: { d: Summary; onKeys: () => void }) {
+function Status({ d, backup, onKeys }: { d: Summary; backup: string | null; onKeys: () => void }) {
   const i = d.integrity;
-  const needs: { text: string; href: string; cls: string }[] = [
+  const waiting = d.attention.toDownload;
+  const needs: { text: string; href: string; cls: string; title?: string }[] = [
+    ...(backup ? [{ text: "Backups aren't working", href: "/settings?tab=data", cls: "text-neg", title: backup }] : []),
     ...(i.failing ? [{ text: `${i.failing} check${i.failing === 1 ? "" : "s"} failing`, href: "/statements?tab=issues", cls: "text-neg" }] : []),
     ...(i.toReview ? [{ text: `${i.toReview} exception${i.toReview === 1 ? "" : "s"} to review`, href: "/statements?tab=issues", cls: "text-info" }] : []),
     ...(d.attention.needsReview ? [{ text: `${d.attention.needsReview.toLocaleString()} to categorize`, href: "/statements?tab=categorize", cls: "text-warn" }] : []),
@@ -282,12 +291,17 @@ function Status({ d, onKeys }: { d: Summary; onKeys: () => void }) {
       </span>
       {needs.length ? (
         needs.map((n) => (
-          <Link key={n.text} href={n.href} className={`font-semibold hover:underline ${n.cls}`}>
+          <Link key={n.text} href={n.href} title={n.title} className={`font-semibold hover:underline ${n.cls}`}>
             {n.text}
           </Link>
         ))
       ) : (
-        <span className="text-pos">Nothing needs you</span>
+        !waiting && <span className="text-pos">Nothing needs you</span>
+      )}
+      {waiting > 0 && (
+        <Link href="/statements?tab=plan" className="hover:text-fg hover:underline">
+          {waiting} statement{waiting === 1 ? "" : "s"} to download
+        </Link>
       )}
       <button type="button" onClick={onKeys} className="ml-auto hidden outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus lg:inline">
         ← → panel · ↑ ↓ row · Enter open · 1 2 3 range · M average · / command · ? keys

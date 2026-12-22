@@ -5,6 +5,7 @@ import path from "node:path";
 import { dataDir as defaultDataDir } from "../dataDir.ts";
 import { readJsonStore, writeJsonAtomic } from "../jsonStore.ts";
 import { listSnapshots, verifySnapshot } from "./backup.ts";
+import { SETTINGS_FILE } from "./settings.ts";
 
 /**
  * The restore drill: a backup is only as good as a restore from it, so once a month (and on
@@ -114,7 +115,7 @@ export async function runRestoreDrill(opts: DrillOptions): Promise<DrillResult> 
   }
 
   for (const f of snap.manifest.files) {
-    if (f.name === "finance.db" || f.name === DRILL_FILE) continue;
+    if (f.name === "finance.db" || f.name === DRILL_FILE || f.name === SETTINGS_FILE) continue;
     const live = path.join(dataDir, f.name);
     if (!existsSync(live) || sha256(live) !== f.sha256) result.changedFiles.push(f.name);
   }

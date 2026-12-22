@@ -30,6 +30,14 @@ describe("the coverage gap", () => {
     expect(normalizeInsuranceNotes({ needYears: 7.4 }).needYears).toBe(7);
   });
 
+  it("adds back what the accounts hold beyond the need, so a need of zero still re-adds", () => {
+    const life = { status: "IN_FORCE", faceNowCents: 30_000_000, policy: { faceCents: 30_000_000 } } as unknown as InsuranceInput["policies"][number];
+    const plenty = need({ balances: { asOf: "2025-12-31", assetsCents: 900_000_000, debtsCents: 0 } });
+    const f = needDerived({ policies: [life], homes: [], autos: [], through: "2025-12-31", need: plenty }).find((x) => x.figure === "need-needed")!;
+    expect(f.value).toEqual({ cents: 0 });
+    expect(chainReAdds(f.lines)).toEqual([]);
+  });
+
   it("draws a gap whose chain re-adds to it, short or covered", () => {
     // Only what the gap reads of a life policy: its status and death benefit.
     const life = (faceCents: number) => ({ status: "IN_FORCE", faceNowCents: faceCents, policy: { faceCents } }) as unknown as InsuranceInput["policies"][number];

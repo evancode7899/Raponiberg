@@ -13,6 +13,8 @@ import type { MedicalDocsFile } from "../medical/types.ts";
 import type { ForecastSnapshot, SnapshotMonth } from "../forecast/vsActual.ts";
 import { demoMedical } from "./medical.ts";
 import { DEMO_AUTO_MONTHLY, DEMO_RENTERS_PREMIUM, demoInsurance } from "./insurance.ts";
+import { DEMO_CT_OWED, DEMO_FEDERAL_OWED, demoTaxDocs } from "./taxDocs.ts";
+import { DEMO_LIFE_PREMIUM } from "./life.ts";
 import type { InsuranceDocsFile } from "../insurance/types.ts";
 
 /**
@@ -23,8 +25,8 @@ import type { InsuranceDocsFile } from "../insurance/types.ts";
  * month's net worth reconciles, exactly as real statements must.
  *
  * Two earners (about $2M a year with bonuses), a joint Chase checking account and card,
- * an Amex card and high-yield savings, a Fidelity brokerage account, a Roth IRA and two
- * 401(k)s: about $6.4M at the start of 2025, about $10M by mid-2026. Seeded, so the same
+ * an Amex card and high-yield savings, a Fidelity brokerage account, a Roth IRA, an HSA
+ * and two 401(k)s: about $6.4M at the start of 2025, about $10M by mid-2026. Seeded, so the same
  * options always give the same data.
  */
 
@@ -51,8 +53,14 @@ export type DemoData = {
   hsa: HsaFile;
   /** The health plan and its explanations of benefits (Medical page; data/demo/medical-*.json). */
   medical: { docs: MedicalDocsFile; plans: HealthPlansFile };
-  /** The renters and auto policies, as if read off their declarations (Insurance page; data/demo/insurance-documents.json). */
+  /** The life, renters and auto policies, as if read off their packets and declarations (Insurance page; data/demo/insurance-documents.json). */
   insurance: InsuranceDocsFile;
+  /**
+   * The 2025 K-1 and filed return (Taxes page; data/demo/tax-documents.json, k1-details.json).
+   * The return's figures are fixed, so only the usual household has them: null with another
+   * first month or seed.
+   */
+  tax: ReturnType<typeof demoTaxDocs> | null;
   /** A forecast kept before the latest months were proven (Forecast › vs actual; data/demo/forecast-snapshots.json). */
   forecastSnapshots: ForecastSnapshot[];
   /** Closing balance of every account in the last month, cents. */
@@ -79,6 +87,7 @@ const ACCOUNTS = {
   roth: { institution: "Fidelity", accountNumber: "238-441902", accountName: "FIDELITY ROTH IRA", kind: "INVESTMENT", subtype: "ROTH_IRA", title: "Fidelity Roth IRA statement", opening: 38_000_000 },
   alex401k: { institution: "Fidelity", accountNumber: "71006", accountName: "HARBORVIEW CAPITAL 401(K) PLAN", kind: "INVESTMENT", subtype: "401K", title: "Harborview Capital 401(k) statement", opening: 115_000_000 },
   jordan401k: { institution: "Fidelity", accountNumber: "71388", accountName: "MERIDIAN HEALTH 401(K) PLAN", kind: "INVESTMENT", subtype: "401K", title: "Meridian Health 401(k) statement", opening: 56_000_000 },
+  hsa: { institution: "HealthEquity", accountNumber: "5550147", accountName: "HealthEquity HSA", kind: "INVESTMENT", subtype: "HSA", title: "HealthEquity HSA statement", opening: 4_200_000 },
 } satisfies Record<string, AccountDef>;
 type AccountKey = keyof typeof ACCOUNTS;
 
@@ -96,6 +105,8 @@ type Earner = {
   health: number;
   /** Employer 401(k) match as a share of the deferral. */
   match: number;
+  /** Funds the family's HSA from pay, to the year's limit. */
+  hsa?: boolean;
 };
 
 const EARNERS: Earner[] = [
@@ -108,6 +119,7 @@ const EARNERS: Earner[] = [
     bonus: { 2025: { date: "2025-02-14", amount: 115_000_000 }, 2026: { date: "2026-02-13", amount: 128_000_000 } },
     health: 28_500,
     match: 0.5,
+    hsa: true,
   },
   {
     person: JORDAN,
@@ -121,10 +133,12 @@ const EARNERS: Earner[] = [
   },
 ];
 
-const LIMITS: Record<number, { deferral: number; ssWageBase: number }> = {
-  2025: { deferral: 2_350_000, ssWageBase: 17_610_000 },
-  2026: { deferral: 2_450_000, ssWageBase: 18_450_000 },
+const LIMITS: Record<number, { deferral: number; ssWageBase: number; hsaFamily: number }> = {
+  2025: { deferral: 2_350_000, ssWageBase: 17_610_000, hsaFamily: 855_000 },
+  2026: { deferral: 2_450_000, ssWageBase: 18_450_000, hsaFamily: 875_000 },
 };
+/** What the employer puts in the HSA, with January's first paycheck; the rest of the family limit comes from pay. */
+const EMPLOYER_HSA = 100_000;
 const limits = (year: number) => LIMITS[year] ?? LIMITS[2026]!;
 
 /** Stock market by month (fictional, shaped like a real year: a spring dip, a strong second half). */
@@ -209,6 +223,8 @@ const ROTH_MIX: Position[] = [
   { symbol: "FXNAX", name: "FIDELITY US BOND INDEX FUND", kind: "FUND", weight: 0, price: 10.4, bond: true, basis: 1.04, expenseRatio: 0.00025 },
 ];
 
+const HSA_MIX: Position[] = [{ symbol: "VTSAX", name: "VANGUARD TOTAL STOCK MARKET INDEX FUND ADMIRAL", kind: "FUND", weight: 0, price: 140.2, basis: 0.75, expenseRatio: 0.0004 }];
+
 const PLAN_MIX: Position[] = [{ symbol: null, name: "FIDELITY FREEDOM 2055 FUND K6", kind: "FUND", weight: 0, price: 14.1, basis: 0.8, expenseRatio: 0.00045 }];
 
 // ---------------------------------------------------------------------------
@@ -246,7 +262,7 @@ function monthsBetween(from: string, through: string): { year: number; month: nu
 }
 
 type Ytd = Record<string, number>;
-type Paycheck = { earner: Earner; stub: PayStubFacts; deferral: number; employer: number };
+type Paycheck = { earner: Earner; stub: PayStubFacts; deferral: number; employer: number; hsa: number; employerHsa: number };
 
 /** One paycheck, with every line's year-to-date figure carried from the last. */
 function paycheck(e: Earner, ytd: Ytd, payDate: string, kind: "REGULAR" | "BONUS", gross: number, period: [string, string] | null): Paycheck {
@@ -256,8 +272,11 @@ function paycheck(e: Earner, ytd: Ytd, payDate: string, kind: "REGULAR" | "BONUS
   const deferral = regular ? Math.min(Math.round(lim.deferral / 24) + 1, lim.deferral - (ytd.RETIREMENT_PRETAX ?? 0)) : 0;
   const health = regular ? e.health : 0;
   const employer = Math.round(deferral * e.match);
-  const ficaWages = gross - health;
-  const fedWages = gross - deferral - health;
+  const hsaFromPay = lim.hsaFamily - EMPLOYER_HSA;
+  const hsa = regular && e.hsa ? Math.min(Math.ceil(hsaFromPay / 24), hsaFromPay - (ytd.HSA ?? 0)) : 0;
+  const employerHsa = regular && e.hsa && !ytd.EMPLOYER_HSA ? EMPLOYER_HSA : 0;
+  const ficaWages = gross - health - hsa;
+  const fedWages = gross - deferral - health - hsa;
   // Supplemental wages: 22% up to $1M a year, 37% beyond.
   let federal: number;
   if (regular) federal = Math.round(fedWages * 0.24);
@@ -276,12 +295,14 @@ function paycheck(e: Earner, ytd: Ytd, payDate: string, kind: "REGULAR" | "BONUS
   const current: Partial<Record<StubLineKind, number>> = {
     [kind]: gross,
     RETIREMENT_PRETAX: deferral,
+    HSA: hsa,
     SECTION125: health,
     FEDERAL_TAX: federal,
     SOCIAL_SECURITY: ss,
     MEDICARE: medicare,
     STATE_TAX: state,
     EMPLOYER_RETIREMENT: employer,
+    EMPLOYER_HSA: employerHsa,
   };
   for (const [k, v] of Object.entries(current)) ytd[k] = (ytd[k] ?? 0) + v;
   ytd.ssWages = (ytd.ssWages ?? 0) + Math.min(ficaWages, ssRoom);
@@ -291,15 +312,17 @@ function paycheck(e: Earner, ytd: Ytd, payDate: string, kind: "REGULAR" | "BONUS
     ["REGULAR", "Regular Salary"],
     ["BONUS", "Annual Bonus"],
     ["RETIREMENT_PRETAX", "401(k) Pre-Tax"],
+    ["HSA", "HSA Pre-Tax"],
     ["SECTION125", "Medical Pre-Tax"],
     ["FEDERAL_TAX", "Federal Income Tax"],
     ["SOCIAL_SECURITY", "Social Security Tax"],
     ["MEDICARE", "Medicare Tax"],
     ["STATE_TAX", "CT State Income Tax"],
     ["EMPLOYER_RETIREMENT", "401(k) Employer Match"],
+    ["EMPLOYER_HSA", "HSA Employer Contribution"],
   ];
   const lines: StubLine[] = LINES.filter(([k]) => (ytd[k] ?? 0) !== 0).map(([k, name]) => ({ name, kind: k, current: current[k] ?? 0, ytd: ytd[k] ?? 0 }));
-  const withheldKinds: StubLineKind[] = ["RETIREMENT_PRETAX", "SECTION125", "FEDERAL_TAX", "SOCIAL_SECURITY", "MEDICARE", "STATE_TAX"];
+  const withheldKinds: StubLineKind[] = ["RETIREMENT_PRETAX", "HSA", "SECTION125", "FEDERAL_TAX", "SOCIAL_SECURITY", "MEDICARE", "STATE_TAX"];
   const withheld = withheldKinds.reduce((t, k) => t + (current[k] ?? 0), 0);
   const withheldYtd = withheldKinds.reduce((t, k) => t + (ytd[k] ?? 0), 0);
   const grossYtd = (ytd.REGULAR ?? 0) + (ytd.BONUS ?? 0);
@@ -318,7 +341,7 @@ function paycheck(e: Earner, ytd: Ytd, payDate: string, kind: "REGULAR" | "BONUS
     deposits: [{ last4: ACCOUNTS.checking.accountNumber, amount: net }],
     warnings: [],
   };
-  return { earner: e, stub, deferral, employer };
+  return { earner: e, stub, deferral, employer, hsa, employerHsa };
 }
 
 /** Positions adding up to `total` exactly; the weightless position takes the remainder. */
@@ -395,6 +418,8 @@ export function generateDemoData(opts: DemoOptions = {}): DemoData {
       add("checking", p.stub.payDate, `${p.earner.deposit} PPD`, p.stub.printed.netCurrent, "Deposits");
       if (p.deferral) add(p.earner.plan, p.stub.payDate, "Payroll contribution - Pre-tax", p.deferral, "Employee contributions");
       if (p.employer) add(p.earner.plan, p.stub.payDate, "Employer matching contribution", p.employer, "Employer contributions");
+      if (p.hsa) add("hsa", p.stub.payDate, "Employee Contribution (Payroll)", p.hsa, "Employee contributions");
+      if (p.employerHsa) add("hsa", p.stub.payDate, "Employer Contribution", p.employerHsa, "Employer contributions");
       documents.push({
         parserId: DEMO_PARSER_ID,
         parserVersion: 1,
@@ -415,7 +440,8 @@ export function generateDemoData(opts: DemoOptions = {}): DemoData {
     add("checking", ymd(year, month, 8), "BRIGHT HORIZONS DAYCARE TUITION", -(year === 2025 ? 345_000 : 362_500), "Withdrawals");
     add("checking", ymd(year, month, 18), "GEICO AUTO INSURANCE", -DEMO_AUTO_MONTHLY, "Withdrawals");
     if (month === 3) add("checking", ymd(year, 3, 2), "STATE FARM INSURANCE PREM", -DEMO_RENTERS_PREMIUM, "Withdrawals");
-    const tax = { "2025-04": [4_500_000, 1_150_000], "2025-06": [2_000_000, 500_000], "2025-09": [2_000_000, 500_000], "2026-01": [2_000_000, 500_000], "2026-04": [3_800_000, 900_000], "2026-06": [2_000_000, 500_000] }[key];
+    if (month === 5) add("checking", ymd(year, 5, 8), "PROTECTIVE LIFE INSURANCE", -DEMO_LIFE_PREMIUM, "Withdrawals");
+    const tax = { "2025-04": [4_500_000, 1_150_000], "2025-06": [4_000_000, 500_000], "2025-09": [4_000_000, 500_000], "2026-01": [4_000_000, 500_000], "2026-04": [DEMO_FEDERAL_OWED, DEMO_CT_OWED], "2026-06": [4_000_000, 500_000], "2026-09": [4_000_000, 500_000] }[key];
     if (tax) {
       add("checking", businessDay(ymd(year, month, 15)), "IRS USATAXPYMT", -tax[0]!, "Withdrawals");
       add("checking", businessDay(ymd(year, month, 15)), "CT DRS TAX PAYMENT", -tax[1]!, "Withdrawals");
@@ -468,7 +494,7 @@ export function generateDemoData(opts: DemoOptions = {}): DemoData {
     const sweepDays = [...checks.filter((c) => c.stub.lines.some((l) => l.kind === "BONUS" && l.current)).map((c) => addDays(c.stub.payDate, 3)),businessDay(ymd(year, month, 22))].sort();
     for (const day of sweepDays) {
       const bal = opening.checking + rows.checking.filter((r) => r.date <= day).reduce((t, r) => t + r.amountCents, 0);
-      const amount = Math.floor((bal - 15_000_000) / 100_000) * 100_000;
+      const amount = Math.floor((bal - 25_000_000) / 100_000) * 100_000;
       if (amount < 2_500_000) continue;
       add("checking", day, "FID BKG SVC LLC MONEYLINE", -amount, "Withdrawals");
       add("brokerage", day, "Electronic Funds Transfer Received JPMORGAN CHASE BANK NA ****4417", amount, "Deposits");
@@ -485,6 +511,7 @@ export function generateDemoData(opts: DemoOptions = {}): DemoData {
     };
     grow("brokerage", 0.86 * eq + 0.1 * BONDS + 0.04 * 0.0033);
     grow("roth", 0.9 * eq + 0.1 * BONDS);
+    grow("hsa", eq);
     grow("alex401k", 0.88 * eq + 0.12 * BONDS);
     grow("jordan401k", 0.88 * eq + 0.12 * BONDS);
 
@@ -527,7 +554,7 @@ export function generateDemoData(opts: DemoOptions = {}): DemoData {
         sections: [section],
         warnings: [],
       };
-      const mix = acct === "brokerage" ? BROKERAGE_MIX : acct === "roth" ? ROTH_MIX : def.subtype === "401K" ? PLAN_MIX : null;
+      const mix = acct === "brokerage" ? BROKERAGE_MIX : acct === "roth" ? ROTH_MIX : acct === "hsa" ? HSA_MIX : def.subtype === "401K" ? PLAN_MIX : null;
       if (mix) doc.holdings = [{ accountNumber: def.accountNumber, asOf: end, positions: positions(mix, balance[acct], equityIndex, bondIndex), printedTotalCents: balance[acct] } satisfies HoldingsFacts];
       if (acct === "brokerage") doc.brokerageFacts = [brokerageFacts(balance.brokerage, month, start, end)];
       documents.push(doc);
@@ -571,7 +598,7 @@ export function generateDemoData(opts: DemoOptions = {}): DemoData {
   }
 
   const owners: Record<string, string> = {};
-  for (const [k, a] of Object.entries(ACCOUNTS)) owners[a.accountNumber] = k === "alex401k" || k === "roth" ? ALEX.id : k === "jordan401k" ? JORDAN.id : "JOINT";
+  for (const [k, a] of Object.entries(ACCOUNTS)) owners[a.accountNumber] = k === "alex401k" || k === "roth" || k === "hsa" ? ALEX.id : k === "jordan401k" ? JORDAN.id : "JOINT";
   const taxProfile: TaxProfile = {
     version: 1,
     persons: [ALEX, JORDAN].map((p) => ({ id: p.id, name: p.name, match: [p.printed] })),
@@ -646,7 +673,8 @@ export function generateDemoData(opts: DemoOptions = {}): DemoData {
     ignoredMerchants: [],
     settings: { ...EMPTY_SETTINGS, openedOn: "2024-01-01" },
   };
-  return { documents, taxProfile, awards, budget, goals, car: demoCar(documents), hsa, medical: demoMedical(documents), forecastSnapshots: demoForecastSnapshots(), insurance: demoInsurance(opts.from ?? "2025-01", opts.through ?? "2026-06"), closing: Object.fromEntries(Object.entries(balance)) };
+  const usual = (opts.from ?? "2025-01") === "2025-01" && opts.seed == null;
+  return { tax: usual ? demoTaxDocs() : null, documents, taxProfile, awards, budget, goals, car: demoCar(documents), hsa, medical: demoMedical(documents), forecastSnapshots: demoForecastSnapshots(), insurance: demoInsurance(opts.from ?? "2025-01", opts.through ?? "2026-06"), closing: Object.fromEntries(Object.entries(balance)) };
 }
 
 /**
