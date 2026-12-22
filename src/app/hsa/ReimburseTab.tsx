@@ -218,7 +218,7 @@ export function ReimburseTab({ r, onReimburse, send }: { r: HsaReport; onReimbur
                   <SortTh k="date" label="Date" sort={directSort.sort} toggle={directSort.toggle} />
                   <SortTh k="name" label="Paid to" sort={directSort.sort} toggle={directSort.toggle} />
                   <SortTh k="amount" label="Amount" sort={directSort.sort} toggle={directSort.toggle} right />
-                  <th className={table.th} />
+                  <td className={table.th} />
                 </tr>
               </thead>
               <tbody>

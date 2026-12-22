@@ -14,7 +14,7 @@ import { bonusGapsOf, taxesDerived } from "@/lib/book/derived/taxes";
 import { table } from "@/components/ui/kit";
 import { cellKey, derivedTarget } from "@/lib/book/derived/types";
 import { unswept } from "@/lib/book/proof/clearance";
-import { W4_WALK, walkShown } from "@/lib/tax/w4Extras";
+import { W4_WALK, w4Year, walkShown } from "@/lib/tax/w4Extras";
 
 /** A figure of the W-4 plan (lib/tax/w4Extras), by row and column, drawn as `text`. */
 type Fig = (row: string, col: string, text: ReactNode, drawn?: FigureProps["drawn"]) => ReactNode;
@@ -68,7 +68,7 @@ export function TaxW4({ r, onSave }: { r: TaxResponse; onSave: (p: TaxProfile) =
     </ProofValue>
   );
 
-  if (!r.isCurrentYear) {
+  if (!w4Year(r)) {
     return <Callout tone="info">A W-4 only changes paychecks still to come, so it&apos;s planned for the year in progress. Pick {r.today.slice(0, 4)} above.</Callout>;
   }
   if (!plan.people.length) {

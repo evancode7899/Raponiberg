@@ -3,7 +3,7 @@ import { taxYearParams, type FilingStatus } from "../../tax/params.ts";
 import { yearInputs } from "../../tax/profile.ts";
 import { buildTaxReport, incomeTaxMarginal } from "../../tax/buildTaxReport.ts";
 import { EMPTY_PERSON, type HsaCoverage, type RetirementSettings } from "../../taxAccounts/settings.ts";
-import { taxYearThrough } from "../blockers.ts";
+import { taxYearInProgress, taxYearThrough } from "../blockers.ts";
 import type { Book } from "../load.ts";
 import { personPayYear } from "../pay.ts";
 import { chetYear, excessDeferral, excessDeferralMessage, iraYear, k401Limit, taxableConversion, type ExcessDeferral } from "../taxAdvantaged.ts";
@@ -130,7 +130,8 @@ export type Step = {
 export type TaxAccountsReport = {
   year: number;
   today: string;
-  isCurrentYear: boolean;
+  /** A projection to December 31, as the Taxes page's year is (book/blockers taxYearInProgress). */
+  inProgress: boolean;
   filingStatus: FilingStatus;
   /** Household modified AGI used for Roth IRA eligibility, and where it came from. */
   magi: { cents: number; source: "TAX_REPORT" | "PAY_STUBS" };
@@ -162,7 +163,7 @@ export function buildTaxAccounts(book: Book, year: number, settings: RetirementS
   const fp = params.federal;
   const lim = fp.retirement;
   const today = book.today;
-  const isCurrentYear = Number(today.slice(0, 4)) === year;
+  const inProgress = taxYearInProgress(book, year);
   const filingStatus: FilingStatus = book.persons.length > 1 ? "MFJ" : "SINGLE";
   const extrasFor = (id: string) => yearInputs(book.taxProfile, year).people[id]?.extras;
   const warnings: string[] = [];
@@ -204,7 +205,7 @@ export function buildTaxAccounts(book: Book, year: number, settings: RetirementS
             projected: p.projected,
             deferred: { ytd: p.w2Ytd.box12.D + p.w2Ytd.box12.AA, projected: p.w2Projected.box12.D + p.w2Projected.box12.AA },
             pretax: { ytd: p.w2Ytd.box12.D, projected: p.w2Projected.box12.D },
-            remaining: isCurrentYear ? p.remainingPayDates.filter((d) => d > today) : [],
+            remaining: inProgress ? p.remainingPayDates.filter((d) => d > today) : [],
             last: p.latestPayDate,
             key: keyOf(p.employer),
             w2: !!p.w2Doc,
@@ -213,7 +214,7 @@ export function buildTaxAccounts(book: Book, year: number, settings: RetirementS
       : [...pay.employers]
           .sort((a, b) => b.lastPayDate.localeCompare(a.lastPayDate))
           .map((e, i) => {
-            const proj = i === 0 && isCurrentYear ? projectPayroll(e.stubs, fp) : null;
+            const proj = i === 0 && inProgress ? projectPayroll(e.stubs, fp) : null;
             const p = proj?.projected ?? e.ytd;
             return {
               employer: e.employer,
@@ -336,8 +337,8 @@ export function buildTaxAccounts(book: Book, year: number, settings: RetirementS
         excessNote,
         room,
         perPaycheckToMax: remainingPaychecks ? Math.ceil(room / remainingPaychecks) : null,
-        fill: isCurrentYear ? k401Fill(book.stubs.filter((s) => s.personId === person.id && s.payDate.startsWith(`${year}-`)), active?.remaining ?? [], active?.projection?.perCheck ?? null, limit) : [],
-        pace: isCurrentYear && active?.last ? k401Pace(limit, active.last) : null,
+        fill: inProgress ? k401Fill(book.stubs.filter((s) => s.personId === person.id && s.payDate.startsWith(`${year}-`)), active?.remaining ?? [], active?.projection?.perCheck ?? null, limit) : [],
+        pace: inProgress && active?.last.startsWith(String(year)) ? k401Pace(limit, active.last) : null,
         employers: empRows,
         match,
         rothCatchUpRequired,
@@ -394,7 +395,7 @@ export function buildTaxAccounts(book: Book, year: number, settings: RetirementS
   return {
     year,
     today,
-    isCurrentYear,
+    inProgress,
     filingStatus,
     magi,
     marginalRate,
@@ -470,7 +471,7 @@ function buildSteps(people: PersonAccounts[], h: TaxAccountsReport["household"],
       done: p.ira.room === 0,
       caution:
         backdoor && p.backdoor.pretaxIraCents > 0
-          ? `${dollars(p.backdoor.pretaxIraCents)} of pre-tax IRA money would make most of a conversion taxable (pro-rata rule). Roll it into the 401(k) before December 31 first.`
+          ? "Pre-tax IRA money would make most of a conversion taxable (pro-rata rule). Roll it into the 401(k) before December 31 first."
           : null,
     });
     steps.push({

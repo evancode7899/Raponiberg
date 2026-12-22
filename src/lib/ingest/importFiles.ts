@@ -6,6 +6,7 @@ import { dataDir, isDemo } from "../dataDir.ts";
 import { refreshDerived, type MaintenanceReport } from "../ledger/maintenance.ts";
 import { extractPdfText } from "../statements/extractPdfText.ts";
 import { pdfsUnder } from "../statements/folderWalk.ts";
+import { fileHashes } from "../statements/fileHashes.ts";
 import { hashFile } from "../statements/hashFile.ts";
 import { commitDocument, type CommitResult } from "./commitDocument.ts";
 import { householdPatterns } from "../household/householdFile.ts";
@@ -149,12 +150,18 @@ async function importFiles(db: PrismaClient, files: ImportFile[], opts: ImportOp
   parsed.sort((a, b) => commitOrder(a.doc, b.doc));
 
   let changed = false;
-  for (const [index, { file, text, doc }] of parsed.entries()) {
+  // A new reading refused for overlapping a statement still on its own old reading: tried once more when the rest are in.
+  const again: typeof parsed = [];
+  for (const [index, { file, text, doc }] of parsed.entries()) await commit(index, file, text, doc, true);
+  for (const { file, text, doc } of again) await commit(parsed.length - 1, file, text, doc, false);
+
+  async function commit(index: number, file: ImportFile, text: string, doc: ParsedDocument, first: boolean) {
     say({ step: "committing", fileName: file.fileName, index, of: parsed.length });
     let result: CommitResult;
     try {
-      if (await dropOutdatedReading(db, file.bytes, doc)) changed = true;
+      const replaces = await outdatedReading(db, file.bytes, doc);
       result = await commitDocument(db, {
+        replaces,
         doc,
         fileBytes: file.bytes,
         fileExtension: "pdf",
@@ -163,10 +170,14 @@ async function importFiles(db: PrismaClient, files: ImportFile[], opts: ImportOp
         autoCommit: !opts.review,
         skipRefresh: true,
       });
+      if (first && replaces && !result.ok && result.reason === "OVERLAP") {
+        again.push({ file, text, doc });
+        return;
+      }
     } catch (e) {
       console.error("Importing a statement failed:", e);
       settle({ fileName: file.fileName, ok: false, reason: "COMMIT_ERROR", message: "Could not be saved to the ledger. Scan or import it again to retry; the server log has the details." });
-      continue;
+      return;
     }
     if (result.ok) changed = true;
     settle(
@@ -192,28 +203,20 @@ export function statementsFolder(): string {
 
 /**
  * A file imported before its parser learned to read it differently (its version was
- * bumped) is read again rather than skipped as a duplicate: the stored document and its
- * rows go, with the transfer pairings that touch them, and the file is committed afresh.
- * The owner's decisions live in data/*.json and are applied again on the refresh.
- * Returns whether an older reading was dropped.
+ * bumped) is read again rather than skipped as a duplicate: the id of the stored document
+ * this reading replaces (CommitInput.replaces swaps the two in one step), or null. The
+ * owner's decisions live in data/*.json and are applied again on the refresh.
  */
-export async function dropOutdatedReading(db: PrismaClient, bytes: Buffer, doc: ParsedDocument): Promise<boolean> {
-  const stored = await db.sourceDocument.findUnique({ where: { fileHash: hashFile(bytes) } });
-  if (!stored || stored.parserId !== doc.parserId || stored.parserVersion >= doc.parserVersion) return false;
-  const legs = await db.transferLeg.findMany({
-    where: { transaction: { statementImport: { documentId: stored.id } } },
-    select: { matchId: true },
-  });
-  await db.transferMatch.deleteMany({ where: { id: { in: legs.map((l) => l.matchId) } } });
-  await db.sourceDocument.delete({ where: { id: stored.id } });
-  return true;
+export async function outdatedReading(db: PrismaClient, bytes: Buffer, doc: ParsedDocument): Promise<string | null> {
+  const stored = await db.sourceDocument.findUnique({ where: { fileHash: hashFile(bytes) }, select: { id: true, parserId: true, parserVersion: true } });
+  return stored && stored.parserId === doc.parserId && stored.parserVersion < doc.parserVersion ? stored.id : null;
 }
 
 /**
  * PDFs in the statements folder (recursively, leaving out folders marked to be ignored, see
  * folderWalk.ts) to import: those whose exact bytes aren't
  * imported yet, and those imported by an older version of their parser (read again, see
- * dropOutdatedReading). Life insurance documents the Insurance page has read, and EOBs the Medical page has read, are left out. Files are named by their path relative to the folder, e.g.
+ * outdatedReading). Only files new or changed since the last look are opened (fileHashes.ts). Life insurance documents the Insurance page has read, and EOBs the Medical page has read, are left out. Files are named by their path relative to the folder, e.g.
  * "1. Chase/2026-08.pdf".
  */
 export async function findNewFolderFiles(
@@ -221,13 +224,8 @@ export async function findNewFolderFiles(
   folder = statementsFolder(),
   opts: { outdatedOnly?: boolean } = {},
 ): Promise<{ folder: string; total: number; files: ImportFile[]; outdated: number }> {
-  const paths = pdfsUnder(folder);
-  const all = await Promise.all(
-    paths.map(async (p) => {
-      const bytes = await readFile(p);
-      return { fileName: path.relative(folder, p).split(path.sep).join("/"), bytes, hash: hashFile(bytes) };
-    }),
-  );
+  const { files: hashed } = await fileHashes(pdfsUnder(folder));
+  const all = hashed.map((f) => ({ ...f, fileName: path.relative(folder, f.path).split(path.sep).join("/") }));
   const known = await db.sourceDocument.findMany({
     where: { fileHash: { in: all.map((f) => f.hash) } },
     select: { fileHash: true, parserId: true, parserVersion: true },
@@ -245,7 +243,7 @@ export async function findNewFolderFiles(
   return {
     folder,
     total: all.length,
-    files: files.map(({ fileName, bytes }) => ({ fileName, bytes })),
+    files: await Promise.all(files.map(async (f) => ({ fileName: f.fileName, bytes: await readFile(f.path) }))),
     outdated: files.filter((f) => isOutdated(f.hash)).length,
   };
 }
@@ -273,13 +271,15 @@ export async function storedDocumentIndex(db: Pick<PrismaClient, "sourceDocument
  * statements folder, so a parser update reaches the ledger without anyone running a
  * command. Run when the server starts; the folder scan does the same on every click.
  * With no statements folder (the demo, or before STATEMENTS_DIR is set) there is nothing to re-read.
+ * A file whose new reading is refused keeps its old one (check ledger.freshness lists it) and is named in `failed`.
  */
-export async function rereadOutdatedStatements(db: PrismaClient): Promise<number> {
-  if (!statSync(statementsFolder(), { throwIfNoEntry: false })?.isDirectory()) return 0;
+export async function rereadOutdatedStatements(db: PrismaClient): Promise<{ reread: number; failed: { fileName: string; message: string }[] }> {
+  const none = { reread: 0, failed: [] };
+  if (!statSync(statementsFolder(), { throwIfNoEntry: false })?.isDirectory()) return none;
   return oneImportAtATime(async () => {
     const scan = await findNewFolderFiles(db, statementsFolder(), { outdatedOnly: true });
-    if (scan.files.length === 0) return 0;
+    if (scan.files.length === 0) return none;
     const { outcomes } = await importFiles(db, scan.files, {});
-    return outcomes.filter((o) => o.ok).length;
+    return { reread: outcomes.filter((o) => o.ok).length, failed: outcomes.flatMap((o) => (o.ok ? [] : [{ fileName: o.fileName, message: o.message }])) };
   });
 }

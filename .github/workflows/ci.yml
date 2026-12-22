@@ -169,6 +169,22 @@ jobs:
           path: ${{ env.DEMO_SEED_CACHE }}/${{ steps.key.outputs.key }}
           key: demo-seed-${{ runner.os }}-${{ steps.key.outputs.key }}
 
+  # The same sweep in the first days of a January, with November the last month on file: when the
+  # year has turned but last year's December hasn't come, "this year", "last year" and "year to
+  # date" stop meaning what they do in July.
+  proof-sweep-january:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DEMO_SEED_CACHE: ${{ github.workspace }}/data/.seed-cache
+      DEMO_TODAY: "2027-01-04"
+      DEMO_THROUGH: "2026-11"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: ./.github/actions/deps
+      - name: Every figure still ties to its proof in January
+        run: npm run demo -- --sweep --fresh-seed
+
   # ------------------------------------------------------------------ the full checks
 
   fresh-clone:
@@ -347,7 +363,7 @@ jobs:
   # reaches the owner: an issue naming the commit, the failed jobs and the run. Opened for main
   # only, and once per commit; elsewhere the run's own page says it.
   report:
-    needs: [secrets, license, lint, types, test, proof-sweep, fresh-clone, seed, render-audit-shard, ui-checks, render-audit]
+    needs: [secrets, license, lint, types, test, proof-sweep, proof-sweep-january, fresh-clone, seed, render-audit-shard, ui-checks, render-audit]
     if: ${{ failure() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

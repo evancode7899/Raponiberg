@@ -295,6 +295,22 @@ describe("annual statement proofs", () => {
     expect(y.netWorth!.inTransit).toBe(100_000);
   });
 
+  it("in January, keeps last year as the year to date until its December is on file", () => {
+    const at = (cashFlow: string) => {
+      const b = { ...makeBook(), today: "2026-01-06", horizon: { cashFlow, netWorth: cashFlow } };
+      return { p: buildAnnualProfile(b, SETTINGS), rolls: buildAccountRollforwards(b) };
+    };
+    const short = at("2025-11-30");
+    expect(short.p.years.at(-1)).toMatchObject({ year: 2025, label: "2025 YTD", isCurrent: true, asOf: "2025-11-30" });
+    expect(short.p.currentYear).toBe(2025);
+    expect(short.rolls.years.at(-1)).toBe(2025);
+    // December proven, nothing of the new year yet: last year whole, and no empty column for the new one.
+    const whole = at("2025-12-31");
+    expect(whole.p.years.at(-1)).toMatchObject({ year: 2025, label: "2025", isCurrent: false, asOf: "2025-12-31" });
+    expect(whole.p.currentYear).toBe(2026);
+    expect(at("2026-01-05").p.years.at(-1)).toMatchObject({ year: 2026, label: "2026 YTD", isCurrent: true });
+  });
+
   it("proves every wired figure: same value as the page, parts that re-add, chains that re-add", async () => {
     const all = wired();
     expect(all.length).toBeGreaterThan(150);

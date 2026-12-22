@@ -102,8 +102,8 @@ function PerkRowCells({ p, figure, used, onPick, focus }: { p: PerkLine; figure:
   const span = CADENCE_INFO[p.cadence].months;
   return (
     <>
-      <div className={`min-w-0 pr-2 ${p.neverUsed ? "opacity-60" : ""}`}>
-        <div className="truncate text-[13px] font-medium text-fg" title={p.how}>
+      <div className="min-w-0 pr-2">
+        <div className={`truncate text-[13px] font-medium ${p.neverUsed ? "text-muted" : "text-fg"}`} title={p.how}>
           {p.name}
         </div>
         <div className="truncate text-[11px] text-muted">
@@ -114,27 +114,22 @@ function PerkRowCells({ p, figure, used, onPick, focus }: { p: PerkLine; figure:
       {p.periods.map((x) => (
         <div
           key={x.key}
-          role="button"
-          tabIndex={0}
-          onClick={() => onPick(x.key)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              onPick(x.key);
-            }
-          }}
           style={{ gridColumn: `span ${span}` }}
           title={`${x.label}: ${STATUS[x.status].label}${x.usedCents ? ` · ${formatUsdCents(x.usedCents)} of ${formatUsdCents(x.allowanceCents)}` : ` · ${formatUsdCents(x.allowanceCents)}`}${x.unmatchedSpend ? ` · ${x.unmatchedSpend} charge(s) at its merchants got no credit` : ""}`}
-          className={`num relative flex h-8 cursor-pointer items-center justify-center rounded-md border text-[11px] font-semibold outline-none transition hover:brightness-95 focus-visible:ring-2 focus-visible:ring-focus ${STATUS[x.status].cls} ${p.neverUsed && x.status === "MISSED" ? "opacity-50" : ""} ${focus === x.key ? "ring-2 ring-focus" : ""}`}
+          className={`num relative flex h-8 items-center justify-center rounded-md border text-[11px] font-semibold transition hover:brightness-95 ${STATUS[x.status].cls} ${p.neverUsed && x.status === "MISSED" ? "opacity-50" : ""} ${focus === x.key ? "ring-2 ring-focus" : ""}`}
         >
-          {span > 1 && x.status !== "NOT_OFFERED" && x.status !== "NOT_HELD" ? <span className="mr-1 font-normal opacity-70">{x.label}</span> : null}
-          {cellText(p, x, figure(x.key))}
+          {/* The cell opens the period; its figure, drawn over it, opens its proof: two buttons side by side, never one inside the other. */}
+          <button type="button" aria-label={`${p.name}, ${x.label}: ${STATUS[x.status].label}`} onClick={() => onPick(x.key)} className="absolute inset-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-focus" />
+          <span className="pointer-events-none relative [&_button]:pointer-events-auto">
+            {span > 1 && x.status !== "NOT_OFFERED" && x.status !== "NOT_HELD" ? <span className="mr-1 font-normal">{x.label}</span> : null}
+            {cellText(p, x, figure(x.key))}
+          </span>
           {x.unmatchedSpend > 0 && <span className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-warn" aria-hidden />}
         </div>
       ))}
       <div className="pl-2 text-right">
         <div className="num text-xs font-medium"><ProofValue proof={used}>{usd0(p.usedCents)}</ProofValue></div>
-        <Meter used={p.usedCents} of={p.allowanceCents} tone={p.missedCents > 0 ? (p.usedCents > 0 ? "warn" : "neg") : "pos"} />
+        <Meter label={`${p.name} used`} used={p.usedCents} of={p.allowanceCents} tone={p.missedCents > 0 ? (p.usedCents > 0 ? "warn" : "neg") : "pos"} />
       </div>
     </>
   );

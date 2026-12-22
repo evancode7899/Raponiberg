@@ -307,7 +307,7 @@ function Scenarios({ plan }: { plan: FireProps["f"]["plan"] }) {
         <table className={`${table.table} min-w-[32rem]`}>
           <thead className={table.head}>
             <tr>
-              <th className={table.th} />
+              <td className={table.th} />
               {cols.map((c) => (
                 <th key={c.id} className={table.thR}>
                   {c.name}

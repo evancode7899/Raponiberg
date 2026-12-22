@@ -10,8 +10,10 @@ import { apiSecretHeaders } from "@/components/ledger/useApi";
 import type { ProofRef } from "@/components/ui/proof/context";
 import type { BlockerRef } from "@/lib/book/reports/blockerRef";
 import { ProofValue, type FigureProps } from "@/components/ui/proof/ProofValue";
+import { leaving } from "./unsaved";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useId, useRef, useState, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { BASE_REVISION_HEADER, revisionOf } from "@/lib/revision";
 
 // ---------------------------------------------------------------------------- buttons
 
@@ -391,14 +393,16 @@ export function NotFigure({ why, children }: { why: string; children: ReactNode 
  * The render audit skips its numbers but counts the region per page, and fails if real data
  * hides in it: a ledger figure drawn inside, or a ledger figure's value drawn bare. The
  * owner's own numbers and a page's headline stay outside, each a ProofValue.
+ * `scrolls`: the region scrolls sideways with nothing in it to focus, so it takes the focus
+ * itself and the arrow keys move it.
  */
-export function WhatIf({ why, children, className, inline }: { why: string; children: ReactNode; className?: string; inline?: boolean }) {
+export function WhatIf({ why, children, className, inline, scrolls }: { why: string; children: ReactNode; className?: string; inline?: boolean; scrolls?: boolean }) {
   return inline ? (
     <span data-what-if={why} className={className}>
       {children}
     </span>
   ) : (
-    <div data-what-if={why} className={className}>
+    <div data-what-if={why} className={className} {...(scrolls ? { tabIndex: 0, role: "region", "aria-label": why } : {})}>
       {children}
     </div>
   );
@@ -601,13 +605,14 @@ export function useTabParam<T extends string>(valid: readonly T[], fallback: T):
     return () => window.removeEventListener("popstate", read);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `valid` is a constant list; `query` only triggers the re-read
   }, [fallback, query]);
-  const setTab = (t: T) => {
-    setTabState(t);
-    const url = new URL(window.location.href);
-    if (t === fallback) url.searchParams.delete("tab");
-    else url.searchParams.set("tab", t);
-    window.history.pushState(null, "", url);
-  };
+  const setTab = (t: T) =>
+    leaving("tab", () => {
+      setTabState(t);
+      const url = new URL(window.location.href);
+      if (t === fallback) url.searchParams.delete("tab");
+      else url.searchParams.set("tab", t);
+      window.history.pushState(null, "", url);
+    });
   return [tab, setTab];
 }
 
@@ -665,6 +670,9 @@ export function useSavedState<T extends object>(key: string, initial: () => T): 
   // Bumped to try a failed save again.
   const [retry, setRetry] = useState(0);
   const lastSaved = useRef<string | null>(null);
+  // The copy on the server this page's edits are made from, and the save under way (each waits for the one before).
+  const onServer = useRef<object | null>(null);
+  const inFlight = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -672,6 +680,7 @@ export function useSavedState<T extends object>(key: string, initial: () => T): 
       fetchSavedInputs<T>(key)
         .then((saved) => {
           if (!live) return;
+          onServer.current = saved;
           if (saved) {
             const next = { ...initial(), ...saved };
             lastSaved.current = JSON.stringify(next);
@@ -706,13 +715,23 @@ export function useSavedState<T extends object>(key: string, initial: () => T): 
       again = setTimeout(() => setRetry((n) => n + 1), 5000);
     };
     const t = setTimeout(() => {
-      fetch(`/api/page-inputs/${encodeURIComponent(key)}`, {
-        method: "PUT",
-        headers: { ...apiSecretHeaders(), "Content-Type": "application/json" },
-        body: JSON.stringify({ value }),
-      })
-        .then((res) => {
+      inFlight.current = inFlight.current
+        .then(() =>
+          fetch(`/api/page-inputs/${encodeURIComponent(key)}`, {
+            method: "PUT",
+            headers: { ...apiSecretHeaders(), "Content-Type": "application/json", [BASE_REVISION_HEADER]: revisionOf(onServer.current) },
+            body: JSON.stringify({ value }),
+          }),
+        )
+        .then(async (res) => {
+          const answer = (await res.json().catch(() => null)) as { value?: object; error?: string } | null;
+          // Changed in another tab: trying again would only be refused again.
+          if (res.status === 409 || res.status === 428) {
+            if (live) setProblem(answer?.error ?? "These inputs changed in another tab. Reload the page.");
+            return;
+          }
           if (!res.ok) return failed(`the app answered ${res.status}`);
+          onServer.current = answer?.value ?? value;
           lastSaved.current = json;
           if (live) setProblem(null);
         })
@@ -864,7 +883,7 @@ export function StatementTable({
       <table className="w-full border-collapse text-[13px]" style={{ minWidth }}>
         <thead>
           <tr className="border-b border-line-strong text-[11px] uppercase tracking-wide text-muted">
-            <th className="sticky left-0 z-10 bg-[var(--card-bg,var(--surface))] py-1.5 pr-3 text-left font-medium" />
+            <td className="sticky left-0 z-10 bg-[var(--card-bg,var(--surface))] py-1.5 pr-3 text-left font-medium" />
             {columns.map((c, i) => (
               <th key={i} className={`whitespace-nowrap px-2 py-1.5 text-right font-semibold text-fg-2 ${colCls(i)}`}>
                 {c}

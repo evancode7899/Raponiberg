@@ -179,7 +179,7 @@ function LogVsStatements({ ctx }: { ctx: CarCtx }) {
                 <th className={table.thR}>Logged</th>
                 <th className={table.th}>On your statements</th>
                 <th className={table.th}>Status</th>
-                <th className={table.th} />
+                <td className={table.th} />
               </tr>
             </thead>
             <tbody>
@@ -385,7 +385,7 @@ function Charges({ ctx }: { ctx: CarCtx }) {
                 <th className={table.th}>Counts as</th>
                 {many && <th className={table.th}>Car</th>}
                 <th className={table.th}>Status</th>
-                <th className={table.th} />
+                <td className={table.th} />
               </tr>
             </thead>
             <tbody>

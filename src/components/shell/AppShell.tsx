@@ -14,6 +14,7 @@ import { ProofProvider } from "@/components/ui/proof/ProofProvider";
 import { SweepStatus } from "@/components/ui/proof/SweepStatus";
 import { amountsHidden, applyTheme, idleLockMinutes, isAppTheme, PREFERENCE_CHANGED_EVENT, setAmountsHidden, THEME_CHANGED_EVENT, THEMES, type AppTheme } from "@/lib/preferences";
 import Link from "next/link";
+import { leaving } from "@/components/ui/unsaved";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -386,7 +387,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <div className="flex min-h-0 flex-1">
         {/* Desktop sidebar */}
-        <aside className={`hidden shrink-0 border-r border-line bg-surface lg:flex lg:flex-col ${collapsed ? "w-[60px]" : "w-56"}`}>
+        <aside aria-label="Sidebar" className={`hidden shrink-0 border-r border-line bg-surface lg:flex lg:flex-col ${collapsed ? "w-[60px]" : "w-56"}`}>
           <Nav pathname={pathname} badges={badges} compact={collapsed} />
         </aside>
 
@@ -394,7 +395,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {mobileOpen && (
           <div className="fixed inset-0 z-[90] lg:hidden">
             <button type="button" aria-label="Close menu" className="absolute inset-0 bg-black/50" onClick={() => setMobileOpen(false)} />
-            <aside className="relative flex h-full w-64 flex-col border-r border-line bg-surface shadow-2xl">
+            <aside aria-label="Menu" className="relative flex h-full w-64 flex-col border-r border-line bg-surface shadow-2xl">
               <Nav pathname={pathname} badges={badges} compact={false} />
             </aside>
           </div>
@@ -410,7 +411,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             onClose={() => setSplit(null)}
             onOpenHere={() => {
               setSplit(null);
-              router.push(split);
+              leaving("page", () => router.push(split));
             }}
           />
         )}

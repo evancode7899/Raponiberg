@@ -180,4 +180,4 @@ export function buildHomeSummary(book: Book) {
   };
 }
 
-export type HomeSummary = ReturnType<typeof buildHomeSummary> & { attention: { needsReview: number } };
+export type HomeSummary = ReturnType<typeof buildHomeSummary> & { attention: { needsReview: number; toDownload: number } };

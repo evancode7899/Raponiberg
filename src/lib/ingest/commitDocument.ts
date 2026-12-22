@@ -32,6 +32,12 @@ export type CommitInput = {
   autoCommit?: boolean;
   /** Skip the ledger-wide refresh (bulk imports run it once at the end). */
   skipRefresh?: boolean;
+  /**
+   * The stored document this one is a new reading of (outdatedReading): it goes, with its
+   * rows and the transfer pairings that touch them, in the same transaction that writes the
+   * new one, so a new reading that's refused leaves the old one as it was.
+   */
+  replaces?: string | null;
 };
 
 export type SectionOutcome = {
@@ -62,21 +68,23 @@ export type CommitResult =
     }
   | {
       ok: false;
-      reason: "DUPLICATE_FILE" | "DUPLICATE_CONTENT" | "OVERLAP";
+      /** REREAD_WORSE: a new reading that doesn't tie out, of a statement whose stored reading does. */
+      reason: "DUPLICATE_FILE" | "DUPLICATE_CONTENT" | "OVERLAP" | "REREAD_WORSE";
       message: string;
       existingDocumentId?: string;
     };
 
 class OverlapError extends Error {}
+class WorseReadingError extends Error {}
 
-/** The refusal for a document that is already on file, by its bytes or by what it says; null when it's new. */
-async function alreadyImported(db: PrismaClient, fileHash: string, contentFingerprint: string): Promise<Extract<CommitResult, { ok: false }> | null> {
+/** The refusal for a document that is already on file, by its bytes or by what it says; null when it's new (or `except`, the reading it replaces). */
+async function alreadyImported(db: PrismaClient, fileHash: string, contentFingerprint: string, except?: string | null): Promise<Extract<CommitResult, { ok: false }> | null> {
   const byFile = await db.sourceDocument.findUnique({ where: { fileHash } });
-  if (byFile) {
+  if (byFile && byFile.id !== except) {
     return { ok: false, reason: "DUPLICATE_FILE", message: `This exact file is already imported (${byFile.title}).`, existingDocumentId: byFile.id };
   }
   const byContent = await db.sourceDocument.findUnique({ where: { contentFingerprint } });
-  if (byContent) {
+  if (byContent && byContent.id !== except) {
     return {
       ok: false,
       reason: "DUPLICATE_CONTENT",
@@ -113,7 +121,7 @@ export async function commitDocument(db: PrismaClient, input: CommitInput): Prom
   const fileHash = hashFile(input.fileBytes);
   const fingerprint = contentFingerprint(doc, input.sourceText);
 
-  const duplicate = await alreadyImported(db, fileHash, fingerprint);
+  const duplicate = await alreadyImported(db, fileHash, fingerprint, input.replaces);
   if (duplicate) return duplicate;
 
   const autoCommit = input.autoCommit ?? true;
@@ -135,6 +143,7 @@ export async function commitDocument(db: PrismaClient, input: CommitInput): Prom
     let link: ChainLink | null = null;
     result = await withAuditChain(() => db.$transaction(
       async (tx) => {
+        const tiedOut = input.replaces ? await dropReading(tx, input.replaces) : false;
         const outcomes: SectionOutcome[] = [];
         const toWrite: { section: ParsedAccountSection; outcome: SectionOutcome }[] = [];
 
@@ -231,6 +240,9 @@ export async function commitDocument(db: PrismaClient, input: CommitInput): Prom
           outcomes.push(outcome);
           toWrite.push({ section, outcome });
         }
+
+        const untied = tiedOut ? outcomes.find((o) => o.status === "DISCREPANT") : undefined;
+        if (untied) throw new WorseReadingError(`${untied.accountName}: ${untied.periodStart}–${untied.periodEnd} no longer ties out as the updated reader reads it (${untied.failedChecks.join("; ")}), so the earlier reading, which does, was kept.`);
 
         const document = await tx.sourceDocument.create({
           data: {
@@ -357,11 +369,12 @@ export async function commitDocument(db: PrismaClient, input: CommitInput): Prom
     ));
     if (link) writeAuditHead(link);
   } catch (e) {
-    if (e instanceof OverlapError) return { ok: false, reason: "OVERLAP", message: e.message };
+    if (e instanceof OverlapError) return { ok: false, reason: "OVERLAP", message: input.replaces ? `${e.message} The earlier reading was kept.` : e.message };
+    if (e instanceof WorseReadingError) return { ok: false, reason: "REREAD_WORSE", message: e.message, existingDocumentId: input.replaces! };
     // Another import (the bulk importer, in its own process) committed the same document
     // after the check above: the unique index refused this copy, so it's a duplicate.
     if ((e as { code?: string }).code === "P2002") {
-      const beaten = await alreadyImported(db, fileHash, fingerprint);
+      const beaten = await alreadyImported(db, fileHash, fingerprint, input.replaces);
       if (beaten) return beaten;
     }
     throw e;
@@ -369,6 +382,15 @@ export async function commitDocument(db: PrismaClient, input: CommitInput): Prom
 
   if (!input.skipRefresh) result.maintenance = await refreshDerived(db);
   return result;
+}
+
+/** Deletes a stored document with its rows and the transfer pairings that touch them; whether every statement in it tied out. */
+async function dropReading(tx: Prisma.TransactionClient, documentId: string): Promise<boolean> {
+  const statements = await tx.statementImport.findMany({ where: { documentId }, select: { status: true } });
+  const legs = await tx.transferLeg.findMany({ where: { transaction: { statementImport: { documentId } } }, select: { matchId: true } });
+  await tx.transferMatch.deleteMany({ where: { id: { in: legs.map((l) => l.matchId) } } });
+  await tx.sourceDocument.delete({ where: { id: documentId } });
+  return statements.length > 0 && statements.every((s) => s.status !== "DISCREPANT");
 }
 
 /**

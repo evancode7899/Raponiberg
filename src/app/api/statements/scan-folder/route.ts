@@ -28,9 +28,9 @@ export async function POST(request: NextRequest) {
   if (!checkApiAuth(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const body = (await request.json().catch(() => ({}))) as { review?: unknown };
+  const body = (await request.json().catch(() => null)) as { review?: unknown } | null;
   return importStream(async (onProgress) => {
-    const result = await scanStatementsFolder(prisma, { review: body.review === true, onProgress }).catch((e) => {
+    const result = await scanStatementsFolder(prisma, { review: body?.review === true, onProgress }).catch((e) => {
       const missing = (e as NodeJS.ErrnoException).code === "ENOENT";
       throw new Error(missing ? `Statements folder not found: ${statementsFolder()} (set STATEMENTS_DIR to change it)` : `Could not scan folder: ${e instanceof Error ? e.message : e}`, { cause: e });
     });

@@ -110,6 +110,7 @@ export function TaxPayments({ r, onSave }: { r: TaxResponse; onSave: (p: TaxProf
                     </td>
                     <td className="py-1.5 pr-3">
                       <select
+                        aria-label={`What the ${formatDate(p.date)} payment is for`}
                         className="rounded-md border border-line-strong bg-surface px-2 py-1 text-xs"
                         value={`${p.attribution.kind}:${p.attribution.taxYear}`}
                         disabled={busy === p.transactionId}

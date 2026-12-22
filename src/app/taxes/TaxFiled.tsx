@@ -190,10 +190,10 @@ function LineTable({ year, jurisdiction, title, lines, file, subtitle, said }: {
           <thead className={table.head}>
             <tr>
               <th className={table.th}>Line</th>
-              <th className={table.th} />
+              <td className={table.th} />
               <th className={table.thR}>Filed</th>
               <th className={table.thR}>This app</th>
-              <th className={table.th} />
+              <td className={table.th} />
             </tr>
           </thead>
           <tbody>
@@ -238,7 +238,7 @@ function SourceTable({ sources, cell, said }: { sources: SourceCheck[]; cell: (r
               <th className={table.th}>Figure</th>
               <th className={table.thR}>Form / return</th>
               <th className={table.thR}>Ledger</th>
-              <th className={table.th} />
+              <td className={table.th} />
             </tr>
           </thead>
           <tbody>

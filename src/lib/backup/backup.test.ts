@@ -71,6 +71,17 @@ describe("createBackup", () => {
     await expect(createBackup(fakeDb, { root: path.join(tmp, "nope", "Backup"), dataDir })).rejects.toThrow(/parent doesn't exist/);
   });
 
+  it("keeps the settings without their secrets, and a restore leaves them out of data/", async () => {
+    const envFile = path.join(tmp, "app", ".env");
+    writeFileSync(envFile, 'STATEMENTS_DIR="C:/Example/Statements"\nAPI_SECRET="made-up"\n');
+    const { snapshot } = await createBackup(fakeDb, { root, dataDir, envFile });
+    expect(readFileSync(path.join(snapshot.dir, "app-settings.json"), "utf8")).toBe('{\n  "STATEMENTS_DIR": "C:/Example/Statements"\n}\n');
+    expect(verifySnapshot(snapshot)).toEqual([]);
+    const fresh = path.join(tmp, "new-pc", "data");
+    restoreSnapshot({ snapshot, root, dataDir: fresh, dbFile: path.join(fresh, "finance.db") });
+    expect(existsSync(path.join(fresh, "app-settings.json"))).toBe(false);
+  });
+
   it("ignores a snapshot folder without a manifest", async () => {
     mkdirSync(path.join(root, "snapshots", "2026-10-10_00-00-00"), { recursive: true });
     expect(listSnapshots(root)).toEqual([]);

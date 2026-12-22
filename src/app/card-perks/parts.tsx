@@ -115,11 +115,11 @@ export function CardFace({ c, small = false, children }: { c: CardScore; small?:
 }
 
 /** A thin bar: used out of available. */
-export function Meter({ used, of, tone = "pos" }: { used: number; of: number; tone?: "pos" | "warn" | "neg" | "accent" }) {
+export function Meter({ used, of, label, tone = "pos" }: { used: number; of: number; label: string; tone?: "pos" | "warn" | "neg" | "accent" }) {
   const p = of > 0 ? Math.min(100, Math.round((used / of) * 100)) : 0;
   const bar = { pos: "bg-pos", warn: "bg-warn", neg: "bg-neg", accent: "bg-accent" }[tone];
   return (
-    <div className="h-1.5 w-full min-w-12 overflow-hidden rounded-full bg-surface-3" role="meter" aria-valuenow={p} aria-valuemin={0} aria-valuemax={100}>
+    <div className="h-1.5 w-full min-w-12 overflow-hidden rounded-full bg-surface-3" role="meter" aria-label={label} aria-valuenow={p} aria-valuemin={0} aria-valuemax={100}>
       <div className={`h-full rounded-full ${bar}`} style={{ width: `${p}%` }} />
     </div>
   );

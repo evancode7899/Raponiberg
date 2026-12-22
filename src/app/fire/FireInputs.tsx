@@ -23,7 +23,7 @@ export function FireInputs({ s, a, set, f, header, d }: { s: OutlookSeeds; a: Ou
   const seed = (proof: FireData[keyof FireData], v: string) => (proof ? <ProofValue proof={proof}>{v}</ProofValue> : <NotFigure why="your input (Forecast)">{v}</NotFigure>);
   const est = a.bonus.estimates === "NONE" ? "no estimates" : a.bonus.estimates === "NEXT_PAYOUT" ? "estimated from next payout" : `estimated from ${f.nearTermThrough + 1}`;
   return (
-    <aside className="app-scroll order-last min-w-0 rounded-lg border border-line bg-surface shadow-[var(--shadow)] lg:sticky lg:top-14 lg:order-first lg:max-h-[calc(100dvh-4.5rem)] lg:overflow-y-auto">
+    <aside aria-label="FIRE assumptions" className="app-scroll order-last min-w-0 rounded-lg border border-line bg-surface shadow-[var(--shadow)] lg:sticky lg:top-14 lg:order-first lg:max-h-[calc(100dvh-4.5rem)] lg:overflow-y-auto">
       {header}
       <div className="border-b border-line px-4 py-3">
         <div className="flex items-baseline justify-between">
@@ -57,7 +57,7 @@ export function FireInputs({ s, a, set, f, header, d }: { s: OutlookSeeds; a: Ou
         <span className="text-xs font-semibold text-accent">Retiring on it</span>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <Field label="Walk-away year" hint="stop working Jan 1; blank = keep working">
-            <YearInput value={a.walkAwayYear} min={s.start.year + 1} onChange={(v) => set("walkAwayYear", v)} />
+            <YearInput ariaLabel="Walk-away year" value={a.walkAwayYear} min={s.start.year + 1} onChange={(v) => set("walkAwayYear", v)} />
           </Field>
           <Field label="Withdrawal rate" hint="of Jan 1 net worth">
             <PercentInput value={a.withdrawalRate} onChange={(v) => set("withdrawalRate", v)} />
@@ -66,7 +66,7 @@ export function FireInputs({ s, a, set, f, header, d }: { s: OutlookSeeds; a: Ou
             <PercentInput value={a.stateTaxRate ?? 0} onChange={(v) => set("stateTaxRate", v || null)} />
           </Field>
           <Field label="Retirement age" hint="Coast FIRE target">
-            <YearInput value={a.retirementAge} min={40} max={80} onChange={(v) => v != null && set("retirementAge", v)} />
+            <YearInput ariaLabel="Retirement age" value={a.retirementAge} min={40} max={80} onChange={(v) => v != null && set("retirementAge", v)} />
           </Field>
           <Field label="Yearly swings" hint="stress test (std. dev.)">
             <PercentInput value={a.volatility} onChange={(v) => set("volatility", v)} />

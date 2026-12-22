@@ -12,6 +12,7 @@ import { localToday } from "@/lib/dates/isoDate";
 import type { CommandIndex } from "@/lib/commandIndex";
 import type { HomeSummary } from "@/lib/dashboard/homeSummary";
 import type { Pin } from "@/lib/pins";
+import { leaving, linkLeaves } from "@/components/ui/unsaved";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
@@ -118,7 +119,7 @@ export function TerminalCommandBar({ onShutdown }: { onShutdown?: () => void }) 
       if (s.action === "save-view") return void saveView(s.arg ?? "");
       if (s.action === "split") return openSplit(s.href || null);
       if (s.proof) return openProof(s.proof as ProofTarget);
-      router.push(s.href);
+      leaving(linkLeaves(s.href, window.location.href) ?? "tab", () => router.push(s.href));
     },
     [line, router, onShutdown],
   );

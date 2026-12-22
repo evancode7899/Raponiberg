@@ -1,7 +1,7 @@
 import { noteBook, type Amount, type NoteBook } from "../book/said.ts";
-import { taxBlockers, taxYearThrough, yearProvenToEnd } from "../book/blockers.ts";
+import { taxBlockers, taxYearInProgress, taxYearThrough, yearProvenToEnd } from "../book/blockers.ts";
 import { type Book, type BookStub } from "../book/load.ts";
-import { personPayYear } from "../book/pay.ts";
+import { openingStubs, personPayYear } from "../book/pay.ts";
 import { refs } from "../book/reports/blockerRef.ts";
 import { chetYear, excessDeferral, excessDeferralMessage, iraYear, k401Limit, taxableConversion } from "../book/taxAdvantaged.ts";
 import { taxRows } from "../book/taxPayments.ts";
@@ -22,7 +22,7 @@ import { bestSeparate } from "./scenarios.ts";
 import { ageAtYearEnd, EXTRA_FIELDS, yearInputs, type TaxPerson } from "./profile.ts";
 
 import { ZERO_INV, type InvestmentFigures, type K1Use, type PayrollEntry, type PersonReport, type TaxReport, type TruePlan, type TaxReportBlocked } from "./taxReportTypes.ts";
-import { hsaCheck, formOnlyPayroll, applyBrokerage1099s, beforeMove, nyFor, residencyFor, addAmounts, sumW2, bumpWages, projectEmployers, investmentAccounts, childIncome, pos, usd } from "./taxReportParts.ts";
+import { interestShare, hsaCheck, formOnlyPayroll, applyBrokerage1099s, beforeMove, nyFor, residencyFor, addAmounts, sumW2, bumpWages, projectEmployers, investmentAccounts, childIncome, pos, usd } from "./taxReportParts.ts";
 
 export * from "./taxReportTypes.ts";
 export { investmentAccounts, childIncome } from "./taxReportParts.ts";
@@ -52,8 +52,10 @@ export function buildTaxReport(
   const assumptions: string[] = [];
   // Notes that print amounts write them through this, so the page draws each as a figure.
   const notes = noteBook(`tax:${year}`);
-  const isCurrentYear = Number(today.slice(0, 4)) === year;
-  // The current year runs through the data edge: stubs after it count once the bank
+  // A year whose statements don't reach December 31st stays the projection it was on New
+  // Year's Eve (labelled one, never a part of a year shown as the whole).
+  const inProgress = taxYearInProgress(book, year);
+  // A year in progress runs through the data edge: stubs after it count once the bank
   // statements showing their deposits are on file.
   const through = taxYearThrough(book, year);
 
@@ -64,7 +66,7 @@ export function buildTaxReport(
   // forecast, so its open findings are listed alongside it instead of hiding it.
   const bankIds = book.accounts.filter((a) => a.group === "Cash").map((a) => a.id);
   const blockers = refs(taxBlockers(book, year));
-  const isForecast = Number(today.slice(0, 4)) <= year;
+  const isForecast = inProgress || Number(today.slice(0, 4)) < year;
   // A finished year's W-2s, 1099s and filed return (tax documents folder) are its figures of
   // record: with the filed return on file, open ledger findings don't hide the year.
   const docs = yearDocs(book.taxDocs, year, profile.persons);
@@ -78,9 +80,8 @@ export function buildTaxReport(
   const k1Owner = (k: { personId: string | null; form: K1Form }, y: number) => k1DetailFor(book.k1Details, k.form.ein, y)?.owner ?? k.personId;
   for (const k of (useDocs ? docs : lastYearDocs).k1s.filter((x) => k1Owner(x, useDocs ? year : year - 1) == null && !(isForecast && x.form.final)))
     warnings.push(`The K-1 from ${k.form.partnership || "a partnership"} (${k.doc.file}) names a partner the app can't match to anyone in the household, so its income isn't on this return. Check the partner's name against Inputs.`);
-  // A finished year whose statements don't reach December 31st yet (the spring, before every
-  // account's December statement is on file) would show part of a year as the whole: it
-  // waits for them, unless its filed return is on file as the year's figures of record.
+  // An earlier year whose statements don't reach December 31st would show part of a year as
+  // the whole: it waits for them, unless its filed return is on file as its figures of record.
   if (!isForecast && !yearProvenToEnd(book, year) && !docs.federal)
     blockers.push({
       id: `tax.year-awaiting:${year}`,
@@ -105,8 +106,11 @@ export function buildTaxReport(
   const stubsByPerson = new Map<string, BookStub[]>();
   const partialByPerson = new Map<string, string[]>();
   const partialAmountsByPerson = new Map<string, Amount[]>();
+  /** Whose year has no paycheck on file yet: last year's stubs from the job still paying, which the year is projected from. */
+  const openingByPerson = new Map<string, BookStub[]>();
   for (const p of profile.persons) {
     const pay = personPayYear(book, p.id, year, through);
+    if (!pay.employers.length && isForecast) openingByPerson.set(p.id, openingStubs(book, p.id, year));
     stubsByPerson.set(p.id, pay.employers.flatMap((e) => e.stubs));
     partialByPerson.set(p.id, pay.partial.map((i) => i.title));
     partialAmountsByPerson.set(p.id, pay.partial.flatMap((i) => (i.amounts ?? []).filter((a) => a.field === "title")));
@@ -149,12 +153,8 @@ export function buildTaxReport(
   }
   // Each part as counted, for the estimate's proof (book/proof/taxEstimateProof).
   const interestParts: TaxReport["bankInterest"]["parts"] = [];
-  const interestYtd = new Map<string, number>();
   const interestForms = new Set<string>();
-  const add = (owner: string, cents: number, part: Omit<TaxReport["bankInterest"]["parts"][number], "ownerId" | "cents">) => {
-    interestYtd.set(owner, (interestYtd.get(owner) ?? 0) + cents);
-    interestParts.push({ ...part, ownerId: owner, cents });
-  };
+  const add = (owner: string, cents: number, part: Omit<TaxReport["bankInterest"]["parts"][number], "ownerId" | "cents">) => interestParts.push({ ...part, ownerId: owner, cents });
   const ownerOfAccount = (id: string) => {
     const name = book.accounts.find((a) => a.id === id)?.name.toUpperCase() ?? "";
     return profile.persons.find((p) => p.match.some((m) => name.includes(m)))?.id ?? "JOINT";
@@ -171,9 +171,9 @@ export function buildTaxReport(
   // A 1099-INT for an account the ledger doesn't track still counts.
   for (const f of intForms.filter((f) => !interestForms.has(f.doc.id))) add(f.personId ?? "JOINT", f.form.interest, { accountId: null, name: `${f.form.payer} ••${f.form.account ?? "?"}`, doc: f.doc, rowIds: [], ledgerCents: null });
   const daysIn = (Date.parse(interestThrough) - Date.parse(`${year}-01-01`)) / 86_400_000 + 1;
-  const interestFactor = isCurrentYear && daysIn > 0 ? 365 / daysIn : 1;
+  const interestFactor = inProgress && daysIn > 0 ? 365 / daysIn : 1;
   const bankInterest = (personId: string, pick: "ytd" | "projected") => {
-    const own = (interestYtd.get(personId) ?? 0) + (interestYtd.get("JOINT") ?? 0) / filers.length;
+    const own = interestParts.reduce((s, x) => s + interestShare(x, personId, filers), 0);
     return Math.round(pick === "ytd" ? own : own * interestFactor);
   };
 
@@ -265,14 +265,16 @@ export function buildTaxReport(
     const stubs = stubsByPerson.get(person.id) ?? [];
     // The year in progress follows the forecast: its paycheck basis, and the bonuses it pays after the latest stub counted here.
     const lastStub = stubs.reduce((m, s) => (s.payDate > m ? s.payDate : m), "");
-    const link = isCurrentYear && opts.forecast ? opts.forecast : null;
+    const link = inProgress && opts.forecast ? opts.forecast : null;
     const items = (link?.bonuses ?? []).filter((b) => b.personId === person.id && b.key.startsWith(`${year}-`) && (b.date ? b.date > lastStub : b.key >= lastStub.slice(0, 7)));
     const fromForecast: PersonReport["fromForecast"] = link
       ? { paycheck: link.paycheck[person.id] ?? typedPay.paycheck, bonus: items.reduce((t, b) => t + b.gross, 0), items: items.map((b) => ({ label: b.label, gross: b.gross, key: b.key, date: b.date, source: b.source, ...(b.window ? { window: b.window } : {}) })) }
       : null;
     const pay = fromForecast ? { ...typedPay, paycheck: fromForecast.paycheck } : typedPay;
-    if (!stubs.length && isForecast) warnings.push(`No ${year} pay stubs for ${person.name}, so the forecast counts no wages for them. Upload their latest stub.`);
-    const payroll: PayrollEntry[] = projectEmployers(stubs, params, extras.expectedBonus + (fromForecast?.bonus ?? 0), pay, isCurrentYear, through, warnings, person.name, !!fromForecast, notes).map(
+    const opening = openingByPerson.get(person.id) ?? [];
+    if (opening.length) assumptions.push(`No ${year} pay stub for ${person.name} is on file yet, so the year repeats the paycheck from ${opening.at(-1)!.employer} (stubs through ${opening.at(-1)!.payDate}) for every pay date in it.`);
+    else if (!stubs.length && isForecast) warnings.push(`No ${year} pay stubs for ${person.name}, so the forecast counts no wages for them. Upload their latest stub.`);
+    const payroll: PayrollEntry[] = projectEmployers(opening.length ? opening : stubs, params, extras.expectedBonus + (fromForecast?.bonus ?? 0), pay, inProgress, through, warnings, person.name, !!fromForecast, notes, opening.length ? year : undefined).map(
       (p) => ({ ...p, w2Doc: null, stubW2: null }),
     );
     // A finished year's W-2 forms replace what the stubs imply (each paired to its payroll by wages).
@@ -289,7 +291,7 @@ export function buildTaxReport(
     } else if (useDocs && docs.federal && stubs.length) {
       warnings.push(`No ${year} W-2s for ${person.name} are in the tax documents folder; wages come from the pay stubs.`);
     }
-    const payrollSource: PersonReport["payrollSource"] = payroll.some((p) => p.w2Doc) ? "W2" : stubs.length ? "STUBS" : "NONE";
+    const payrollSource: PersonReport["payrollSource"] = payroll.some((p) => p.w2Doc) ? "W2" : stubs.length ? "STUBS" : opening.length ? "LAST_YEAR" : "NONE";
 
     const mine = accounts.flatMap((a) => (a.ownerId === person.id ? [{ a, share: 1 }] : a.ownerId === "JOINT" ? [{ a, share: 1 / nPeople }] : []));
     const inv = (pick: "ytd" | "projected") => {
@@ -572,7 +574,7 @@ export function buildTaxReport(
     if (typed != null && filed != null && Math.abs(typed - filed) > 100)
       warnings.push(`${year - 1}'s ${what} typed under Inputs (${usd(typed)}) differs from the filed return in the tax documents folder (${usd(filed)}); the filed return is used. Clear the typed figure.`);
   if (priorYearSource === "NONE" && opts.estimatePriorYear !== false && TAX_YEARS[year - 1]) {
-    const prev = buildTaxReport(book, year - 1, { estimatePriorYear: false });
+    const prev = buildTaxReport(book, year - 1, { estimatePriorYear: false, forecast: opts.forecast });
     if (!prev.blocked) {
       const f = prev.scenarios.mfj.federal;
       priorFederal = { tax: f.totalTax - f.refundableChildCredit, agi: py.federalAgi ?? f.agi };
@@ -669,9 +671,11 @@ export function buildTaxReport(
     `Additional Medicare tax and the 3.8% net investment income tax are included in federal tax. The 0.9% employers withhold above $200k is credited back against the ${filingStatus === "SINGLE" ? "return's" : "joint"} liability.`,
     "Connecticut: 2025 CT-1040 schedule (Connecticut does not index its brackets); CHET 529 contributions are subtracted up to the per-return cap; the CT property-tax credit is not modeled.",
   ];
-  if (isCurrentYear && through < today)
+  if (inProgress && Number(today.slice(0, 4)) > year)
+    assumptions.push(`${year} is over, but its statements reach only ${through}: it stays projected to December 31 until every account's December statement is on file, or the filed return is.${docs.all.length ? ` The ${year} forms already in the tax documents folder count from then.` : ""}`);
+  else if (inProgress && through < today)
     assumptions.push(`Pay and bank figures run through ${through}, the latest date every account's statements reach; later pay stubs count once the bank statements showing their deposits are on file.`);
-  if (!isCurrentYear && Number(today.slice(0, 4)) > year) {
+  if (!inProgress && Number(today.slice(0, 4)) > year) {
     assumptions.push(
       docs.all.length
         ? `${year} is a past year: figures are the year's W-2s, 1099s and K-1s in the tax documents folder where they're on file, else what the stubs and statements show through year end.`
@@ -707,7 +711,7 @@ export function buildTaxReport(
     blocked: false,
     year,
     today,
-    isCurrentYear,
+    inProgress,
     paramsNotes: params.notes,
     profile,
     inputs,

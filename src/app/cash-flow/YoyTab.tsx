@@ -132,7 +132,7 @@ function Comparison({ ctx, now, then }: { ctx: Ctx; now: SpendingMonth[]; then: 
                 <th className={table.th}>Category</th>
                 <th className={table.thR}>A year earlier</th>
                 <th className={table.thR}>Now</th>
-                <th className={`${table.th} w-[24%]`} />
+                <td className={`${table.th} w-[24%]`} />
                 <th className={table.thR}>Change</th>
                 <th className={table.thR}>%</th>
                 <th className={table.thR} title="Each category's part of the change in total spending: the column adds up to 100%.">Of the change</th>
@@ -556,7 +556,7 @@ function YearTable({ ctx }: { ctx: Ctx }) {
         <table className={`${table.table} min-w-[44rem]`}>
           <thead className={table.head}>
             <tr>
-              <th className={table.th} />
+              <td className={table.th} />
               {years.map((y) => (
                 <th key={y.y} className={table.thR}>
                   {y.y}

@@ -35,9 +35,10 @@ those statements won't import yet (see [Adding a bank](#adding-a-bank)).
 | Kind | Supported |
 |------|-----------|
 | Bank and savings | Chase checking, American Express High Yield Savings |
-| Credit cards | Chase, American Express, Capital One, Bilt |
-| Investments and retirement | Fidelity investment reports, Vanguard brokerage / IRA, Vanguard 401(k), Empower 401(k), Slavic401k, HealthEquity (HSA) |
+| Credit cards | Chase, American Express, Capital One, Bilt, Elan (the Fidelity Rewards Visa and other cards it issues) |
+| Investments and retirement | Fidelity investment reports, Vanguard brokerage / IRA, Vanguard 401(k), Empower 401(k), Slavic401k, HealthEquity (HSA), Questrade (Canada), Trump accounts at Robinhood |
 | Pay stubs | ADP, TriNet, Vensure |
+| Insurance and medical | Term life policies (American General / Corebridge, Protective), home (State Farm, Progressive), auto (GEICO, Progressive); dental and vision benefit statements (MetLife, VSP) |
 | Other | Private-fund (LP) capital statements; year-end tax forms and filed returns on the Taxes page |
 
 **Taxes** model US federal income tax plus Connecticut, New York State and New York City.
@@ -151,7 +152,7 @@ doesn't take contributions back (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 Type **demo** on the lock screen to show the app to someone without your data. It starts a
 second copy of the app on port 3001 (a few seconds the first time) and opens it: a made-up
 household with 2025 through June 2026 of statements, pay stubs, holdings and tax figures,
-about $10M net worth and $2M a year of income. A **DEMO** tag sits next to the logo, and
+a filed 2025 return with a K-1, an HSA and life, renters and auto insurance, about $10M net worth and $2M a year of income. A **DEMO** tag sits next to the logo, and
 **Exit demo** goes back to the lock screen.
 
 - The demo reads only `data/demo` (its own database and files), rebuilt from scratch every
@@ -163,7 +164,9 @@ about $10M net worth and $2M a year of income. A **DEMO** tag sits next to the l
 - Shutting the app down (power button) stops the demo too; the launcher and
   `npm run app:stop` stop a demo left running.
 - From a terminal: `npm run demo` (`-- --dev` for a dev server, `-- --build-only` to just
-  rebuild `data/demo`).
+  rebuild `data/demo`). `DEMO_TODAY=2027-01-04 DEMO_THROUGH=2026-11` moves its day and its
+  last month of statements: CI sweeps that January too, when the year has turned but
+  December's statements haven't come.
 
 ## Render audit on your own data
 
@@ -188,7 +191,7 @@ data, on your computer only:
 
 ## HSA receipts
 
-**HSA receipts** (Planning › HSA, or type `HSA`) is the log of medical bills paid out of
+**HSA receipts** (Protection › HSA receipts, or type `HSA`) is the log of medical bills paid out of
 pocket and left for the HSA to reimburse later, so the account stays invested:
 
 - **Receipts**: add expenses by hand or from statements; sort by date or amount. Each
@@ -213,7 +216,7 @@ The log is `data/hsa-expenses.json` (with its journal), backed up like the other
 
 ## Card perks
 
-**Card perks** (Money › Card perks, or type `PERK`) checks whether each credit card earns its
+**Card perks** (Income & expenses › Card perks, or type `PERK`) checks whether each credit card earns its
 annual fee, one calendar year at a time, with nothing to mark by hand:
 
 - **Overview**: a tile per card with its net value (rewards + perks + issuer offers − the fee
@@ -262,12 +265,12 @@ each step with a progress bar. Close the app with the **power button** in its to
 
 ## Backups
 
-With `BACKUP_DIR` set, the app backs up `data/finance.db` and every file in `data/` there
-every 15 minutes while it runs (only when something changed), and when you close it with
+With `BACKUP_DIR` set, the app backs up `data/finance.db`, every file in `data/` and the
+folders and choices set in `.env` (never its secrets) there every 15 minutes while it runs (only when something changed), and when you close it with
 the power button. Without `BACKUP_DIR` it uses `Backup` beside your statements
 folder, or `OneDrive\Raponiberg\Backup` when `OneDrive\Raponiberg` exists,
 and otherwise it doesn't back up. **Settings › Data › Cloud backup** shows the latest
-snapshot and has **Back up now**.
+snapshot and has **Back up now**, and the Dashboard says so when backups stop working.
 
 | Task | Command |
 |------|---------|
@@ -278,7 +281,7 @@ snapshot and has **Back up now**.
 
 **New or wiped computer:** install Node.js and Git, let the backup folder sync, clone the
 repository again, then run `npm install` and `npm run setup -- --from "<backup folder>"`.
-Setup restores the newest snapshot and migrates it. [SETUP.md](SETUP.md) walks through it.
+Setup restores the newest snapshot, with the settings it holds, and migrates it. [SETUP.md](SETUP.md) walks through it.
 
 ## Adding a bank
 

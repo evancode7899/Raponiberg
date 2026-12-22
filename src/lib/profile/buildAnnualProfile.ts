@@ -1,5 +1,5 @@
 import type { Amount } from "../book/said.ts";
-import { blockersFor, netWorthAtBlockers } from "../book/blockers.ts";
+import { blockersFor, ledgerYear, netWorthAtBlockers, taxYearInProgress, yearProvenToEnd } from "../book/blockers.ts";
 import { investmentIncomeByAccount } from "../book/investments.ts";
 import { household, payJoins } from "../book/householdView.ts";
 import type { HouseholdViewMode } from "../ledger/householdSettings.ts";
@@ -218,12 +218,14 @@ export const inTransitCents = (book: Book, end: string): number => transfersInTr
 /** `dependents` (from the tax profile) only feed the outlook's tax on base pay. */
 export function buildAnnualProfile(book: Book, settings: FinancialProfileSettings, dependents: TaxDependent[] = []): AnnualProfileReport {
   const today = book.today;
-  const currentYear = Number(today.slice(0, 4));
+  const currentYear = ledgerYear(book);
   const persons = book.persons;
   const nw = buildNetWorth(book, { granularity: "year" });
   const firstYear = Math.min(book.ledger.firstDay ? Number(book.ledger.firstDay.slice(0, 4)) : currentYear, currentYear);
   const years: number[] = [];
-  for (let y = firstYear; y <= currentYear; y++) years.push(y);
+  // A new year has no column until a day of it is proven: before that, its "year to date" would be last year's.
+  const lastYear = book.horizon.cashFlow >= `${currentYear}-01-01` || firstYear === currentYear ? currentYear : currentYear - 1;
+  for (let y = firstYear; y <= lastYear; y++) years.push(y);
 
   // Matched transfers in flight at a date count in the bucket of the account they hadn't reached.
   const inTransitAt = (end: string) => {
@@ -536,7 +538,7 @@ function outlookSeeds(x: {
     for (const y of out) {
       if (y.isCurrent) continue;
       const q = personPayYear(book, p.id, y.year);
-      if (q.blockers.length === 0 && q.employers.length) history.push({ year: y.year, salary: q.totals.salary, bonus: q.totals.bonus, pct: q.totals.salary > 0 ? q.totals.bonus / q.totals.salary : null, partial: false });
+      if (q.blockers.length === 0 && q.employers.length) history.push({ year: y.year, salary: q.totals.salary, bonus: q.totals.bonus, pct: q.totals.salary > 0 ? q.totals.bonus / q.totals.salary : null, partial: !yearProvenToEnd(book, y.year) });
     }
     const seed: PersonSeed = {
       personId: p.id,
@@ -562,8 +564,8 @@ function outlookSeeds(x: {
     let proj: ReturnType<typeof projectPayroll> | null = null;
     for (const basis of ["LATEST", "TYPICAL"] as const) {
       proj = projectPayroll(active.stubs, fp, { basis });
-      // Only the year in progress continues to Dec 31; a finished year is already whole.
-      const continues = payYear.year === currentYear;
+      // Only a year in progress continues to Dec 31 (last year too, until its December is on file); a finished year is already whole.
+      const continues = taxYearInProgress(book, payYear.year);
       const a = continues ? proj.projected : proj.ytd;
       seed.deferrals[basis] = {
         k401Pretax: a.retirementPretax + others.reduce((s, e) => s + e.ytd.retirementPretax, 0),
@@ -628,6 +630,8 @@ function outlookSeeds(x: {
   const living: OutlookSeeds["living"] = {
     LAST_YEAR: { cents: base.cash!.waterfall.living, label: `${base.year} actual`, detail: `Living expenses in ${base.year}, excluding tagged one-offs`, trail: base.cash!.livingTrail },
   };
+  // Where the cash figures end: the year to date's edge, or last December 31st with nothing of the new year proven.
+  const edge = cur ? (cur.cash ? cur.asOf : null) : book.horizon.cashFlow;
   if (cur?.cash) {
     // This year so far, then the rest of the year as it went last year (actual months, not a
     // straight-line × 365 ÷ days: December's bills and gifts aren't like March's).
@@ -643,8 +647,10 @@ function outlookSeeds(x: {
         trail: { ...cur.cash.livingTrail, days, rest: rest.trail },
       };
     }
+  }
+  if (edge) {
     // The twelve months ending at the cash data edge.
-    const to = cur.asOf;
+    const to = edge;
     const from = addDays(`${Number(to.slice(0, 4)) - 1}${to.slice(4) === "-02-29" ? "-02-28" : to.slice(4)}`, 1);
     if (blockersFor(book, { affects: "CASH_FLOW", from, to }).length === 0) {
       const l = livingIn(book, settings, from, to);

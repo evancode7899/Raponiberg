@@ -88,7 +88,7 @@ export function MerchantsTab({ ctx }: { ctx: Ctx }) {
                 <th className={table.th}>Category</th>
                 <th className={table.th}>Trend</th>
                 {head("cents", "Total")}
-                <th className={table.th} />
+                <td className={table.th} />
                 {head("count", "Charges")}
                 {head("avg", "Avg charge")}
                 {head("months", "Months")}

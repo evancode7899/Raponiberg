@@ -155,7 +155,7 @@ function YearByYear({ s, onChange, people, run, startYear }: { s: Scenario; onCh
             </th>
           </tr>
           <tr className="text-[10px]">
-            <th />
+            <td />
             {people.flatMap((p) => [
               <th key={`${p.personId}-s`} scope="col" className="px-2 pb-1 text-left font-normal">
                 Base salary

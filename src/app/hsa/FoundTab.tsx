@@ -128,7 +128,7 @@ export function FoundTab({ r, send, onDone }: { r: HsaReport; send: Send; onDone
                     <th className={table.th}>Why</th>
                     <th className={table.th}>Kind</th>
                     <SortTh k="amount" label="Amount" sort={sort} toggle={toggleSort} right />
-                    <th className={table.th} />
+                    <td className={table.th} />
                   </tr>
                 </thead>
                 <tbody>

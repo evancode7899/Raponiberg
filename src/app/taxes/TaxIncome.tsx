@@ -37,11 +37,11 @@ export function TaxIncome({ r }: { r: TaxResponse }) {
   return (
     <div className="flex flex-col gap-4">
       {r.people.map((p) => (
-        <PersonIncome key={p.id} p={p} year={r.year} isCurrentYear={r.isCurrentYear} cell={cell} />
+        <PersonIncome key={p.id} p={p} year={r.year} inProgress={r.inProgress} cell={cell} />
       ))}
       {r.people.map((p) => p.k1s.map((_, i) => <K1Card key={`${p.id}:${i}`} p={p} index={i} cell={cell} />))}
       {r.children.map((c) => (
-        <ChildIncomeCard key={c.name} c={c} showProjected={r.isCurrentYear} cell={cell} />
+        <ChildIncomeCard key={c.name} c={c} showProjected={r.inProgress} cell={cell} />
       ))}
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title={`Federal: income to taxable income (${r.filingStatus === "SINGLE" ? "single" : "joint"})`}>
@@ -138,13 +138,15 @@ function ChildIncomeCard({ c, showProjected, cell }: { c: ChildIncome; showProje
   );
 }
 
-function PersonIncome({ p, year, isCurrentYear, cell }: { p: PersonReport; year: number; isCurrentYear: boolean; cell: Cell }) {
+function PersonIncome({ p, year, inProgress, cell }: { p: PersonReport; year: number; inProgress: boolean; cell: Cell }) {
   return (
     <Card
       title={p.name}
       subtitle={
         p.payrollSource === "NONE" ? (
           `No ${year} pay stubs on file.`
+        ) : p.payrollSource === "LAST_YEAR" ? (
+          `No ${year} pay stubs on file yet: projected from last year's job.`
         ) : p.partial.length ? (
           <>
             From pay stubs — partial:{" "}
@@ -167,22 +169,22 @@ function PersonIncome({ p, year, isCurrentYear, cell }: { p: PersonReport; year:
               <h3 className="text-sm font-semibold text-fg">{e.employer}</h3>
               <span className="text-xs text-muted">
                 Latest stub {formatDate(e.latestPayDate)} · paid {FREQ[e.frequency]}
-                {e.active && isCurrentYear ? ` · ${e.remainingPayDates.length} paychecks left this year` : e.active ? "" : " · no longer paying"}
+                {e.active && inProgress ? ` · ${e.remainingPayDates.length} paychecks left this year` : e.active ? "" : " · no longer paying"}
                 {e.extraBonus ? <> · plus {cell(employerRow(p, e, "extra-bonus"), "projected", e.extraBonus)} expected bonus</> : ""}
                 {e.federalFilingStatus ? ` · W-4: ${e.federalFilingStatus}` : ""}
               </span>
             </div>
             <W2Table
               cell={(row, side) => cell(employerRow(p, e, row), side, w2Value(e, row, side))}
-              grossProof={isCurrentYear && e.active ? { descriptor: { report: "planning", page: "taxes", figure: "projected-gross", year, personId: p.id }, shownCents: e.projected.gross } : unswept("projected only for the year in progress")}
+              grossProof={inProgress && e.active ? { descriptor: { report: "planning", page: "taxes", figure: "projected-gross", year, personId: p.id }, shownCents: e.projected.gross } : unswept("projected only for the year in progress")}
               ytd={e.w2Ytd} projected={e.w2Projected} gross={{ ytd: e.ytd.gross, projected: e.projected.gross }} nonTaxable={{ ytd: e.ytd.nonTaxable, projected: e.projected.nonTaxable }} pretax={{ ytd: e.ytd.section125 + e.ytd.hsa + e.ytd.dependentCareFsa, projected: e.projected.section125 + e.projected.hsa + e.projected.dependentCareFsa }} showProjected={showsProjectedW2(e)} />
-            <details className="mt-2">
+            {e.lines.length > 0 && <details className="mt-2">
               <summary data-audit-drill={`${e.employer} pay stub lines`} className="cursor-pointer text-xs font-medium text-fg-2">Pay stub lines and how each is treated</summary>
               <NumberTable
                 columns={["Treatment", "Latest check", "Year to date"]}
                 rows={e.lines.map((l, i) => ({ label: l.name, values: [KIND_LABEL[l.kind] ?? l.kind, cell(lineRow(p, e, i), "current", l.current ?? 0), cell(lineRow(p, e, i), "ytd", l.ytd ?? 0)] }))}
               />
-            </details>
+            </details>}
           </div>
         ))}
         {p.accounts.length > 0 && <Accounts p={p} cell={cell} />}

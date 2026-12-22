@@ -51,6 +51,8 @@ export type AuditAction =
   | "calendar_item_done"
   | "calendar_item_reopened"
   | "forecast_kept"
+  | "forecast_plan_updated"
+  | "scenarios_added_or_removed"
   | "cancel_list_added"
   | "fire_scenario_saved"
   | "fire_scenario_removed"

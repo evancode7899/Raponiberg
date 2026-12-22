@@ -2,6 +2,9 @@ import { AUDIT_ACTOR_APP, logAuditEvent } from "@/lib/audit/logAuditEvent";
 import { checkApiAuth } from "@/lib/auth/checkApiSecret";
 import { fireScenario, fromFireMark } from "@/lib/fire/scenarios";
 import { migrateFireScenarios, readForecastPlan, readScenarios, writeScenarios } from "@/lib/scenarios/store";
+import { oneAtATime } from "@/lib/savedDocument";
+import { SCENARIOS_QUEUE } from "@/lib/scenarios/audit";
+import type { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -34,12 +37,17 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   if (!checkApiAuth(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  // One queue with the Scenarios page's own saves: each reads the file, changes it and writes it back.
+  return oneAtATime(SCENARIOS_QUEUE, () => change(body));
+}
+
+async function change(body: Record<string, unknown> | null) {
   try {
     list();
     const file = readScenarios();
     if (body?.op === "remove" && typeof body.id === "string") {
       writeScenarios({ ...file, scenarios: file.scenarios.filter((s) => s.id !== body.id), compare: file.compare.filter((id) => id !== body.id) });
-      await logAuditEvent({ action: "fire_scenario_removed", actor: AUDIT_ACTOR_APP, payload: { id: body.id, from: "fire" } });
+      await logAuditEvent({ action: "fire_scenario_removed", actor: AUDIT_ACTOR_APP, payload: { id: body.id, from: "fire", removed: file.scenarios.filter((s) => s.id === body.id) as unknown as Prisma.InputJsonValue } });
       return NextResponse.json({ scenarios: readScenarios().scenarios, base: base() });
     }
     if (body?.op !== "save" || typeof body.name !== "string" || !body.name.trim()) return NextResponse.json({ error: "op (save with a name, or remove with an id) is required" }, { status: 400 });

@@ -61,10 +61,10 @@ export function TaxClient({ requiresApiSecret }: { requiresApiSecret: boolean })
 
   const saveProfile = useCallback(
     async (profile: TaxProfile) => {
-      await api.call<TaxProfile>("/api/tax/profile", { method: "PUT", json: profile });
+      await api.call<TaxProfile>("/api/tax/profile", { method: "PUT", json: profile, base: data?.profile });
       setVersion((v) => v + 1);
     },
-    [api],
+    [api, data],
   );
 
   // A year filed Single (before the marriage) has no joint-vs-separate choice.
@@ -121,7 +121,7 @@ export function TaxClient({ requiresApiSecret }: { requiresApiSecret: boolean })
           <div className={`flex flex-col gap-4 ${loading ? "pointer-events-none opacity-60 transition-opacity" : ""}`} {...(loading ? { "data-skeleton": "", "aria-busy": true } : {})}>
             <BlockedNote
               what={`${data.year} taxes`}
-              title={data.isCurrentYear || data.year > Number(data.today.slice(0, 4)) ? `Forecast — some ${data.year} documents aren't cross-checked yet` : `Open ledger findings for ${data.year} — the year's filed return and forms are used instead`}
+              title={data.inProgress || data.year > Number(data.today.slice(0, 4)) ? `Forecast — some ${data.year} documents aren't cross-checked yet` : `Open ledger findings for ${data.year} — the year's filed return and forms are used instead`}
               blockers={data.unverified}
               limit={4}
             />

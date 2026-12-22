@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { buildCoverReport } from "../insurance/cover";
 import type { AutoPolicy, PropertyPolicy } from "../insurance/types";
+import { buildInsuranceReport } from "../insurance/report";
 import { generateDemoData } from "./generate";
+import { DEMO_LIFE_PREMIUM } from "./life";
 
 describe("the demo's home and auto cover", () => {
   const data = generateDemoData();
@@ -14,6 +16,16 @@ describe("the demo's home and auto cover", () => {
     expect(autos[0]!.policy.periodStart).toBe("2025-01-05");
     expect(autos.at(-1)!.policy.periodEnd >= "2026-06-30").toBe(true);
     for (const a of autos) expect(a.policy.coverages.reduce((s, c) => s + (c.premiumCents[0] ?? 0), 0)).toBe(a.policy.termPremiumCents);
+  });
+
+  it("has a term life policy whose yearly premium checking pays", () => {
+    const policies = entries.flatMap(([file, e]) => (e.doc?.kind === "TERM_LIFE" ? [{ file, policy: e.doc }] : []));
+    const bills = entries.flatMap(([file, e]) => (e.doc?.kind === "BILL" ? [{ file, bill: e.doc }] : []));
+    const rows = data.documents.flatMap((d) => d.sections.flatMap((s) => s.transactions.map((t, i) => ({ id: `${d.title}-${i}`, date: t.date, amountCents: t.amountCents, payee: t.description, accountId: s.accountNumber ?? "" }))));
+    const [life] = buildInsuranceReport({ policies, bills, rows, today: "2026-07-15" }).policies;
+    expect(life!.status).toBe("IN_FORCE");
+    expect(life!.payments.map((p) => p.cents)).toEqual([DEMO_LIFE_PREMIUM, DEMO_LIFE_PREMIUM]);
+    expect(life!.bills.every((b) => b.paidBy)).toBe(true);
   });
 
   it("pays each from the demo's own statements, so every premium finds its policy", () => {

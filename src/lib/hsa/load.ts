@@ -40,7 +40,7 @@ export type HsaLedger = {
 export function hsaTaxMarginal(book: Book, year: number, forecast: TaxForecastLink | null): TaxMarginalIn | null {
   for (const [y, source] of [[year, "TAX_REPORT"], [year - 1, "PRIOR_YEAR"]] as const) {
     if (!TAX_YEARS[y]) continue;
-    const t = buildTaxReport(book, y, { forecast: y === year ? forecast : null });
+    const t = buildTaxReport(book, y, { forecast });
     if (!t.blocked) return { year: y, incomeRate: incomeTaxMarginal(t), payrollRate: t.marginal.payroll, source };
   }
   return null;

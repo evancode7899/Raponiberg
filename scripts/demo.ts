@@ -27,11 +27,12 @@
  *   npm run demo -- --ui-checks --reuse-data   the UI checks alone, on the production build (CI runs them beside the audit's shards)
  *   npm run demo -- --seed-key     print the key the seeded demo is kept under (CI caches data/demo by it)
  *   npm run demo -- --render-audit --full      every tab drawn afresh, the render cache unused (below)
- * DEMO_PORT changes the port (default 3001).
+ * DEMO_PORT changes the port (default 3001). DEMO_TODAY and DEMO_THROUGH set the demo's day and
+ * its last month of statements: CI also sweeps a January, with December's statements not in yet.
  *
  * The seeded demo is kept (DEMO_SEED_CACHE, default the system temp folder), keyed by every
  * file the seed runs (lib/importGraph.ts), the schema and migrations, the lockfile and
- * DEMO_TODAY: the next start with nothing changed copies it back instead of seeding again
+ * DEMO_TODAY and DEMO_THROUGH: the next start with nothing changed copies it back instead of seeding again
  * (--fresh-seed seeds anyway). The same seed keeps the same record ids, which proof keys carry.
  * Off CI, --render-audit keeps each tab's drawing in a render cache (RENDER_AUDIT_CACHE,
  * default the system temp folder; scripts/render-audit-cache.ts) and draws again only the
@@ -71,12 +72,15 @@ const inherited = Object.fromEntries(
  * render audit pins the browser's clock to the same day. DEMO_TODAY moves it.
  */
 const DEMO_TODAY = process.env.DEMO_TODAY?.trim() || "2026-07-15";
+/** The last month with statements (YYYY-MM; demo-seed.ts): empty for the usual June 2026. */
+const DEMO_THROUGH = process.env.DEMO_THROUGH?.trim() || "";
 
 const env: Record<string, string | undefined> = {
   ...inherited,
   ...Object.fromEntries(REAL_FILES.map((k) => [k, ""])),
   APP_PROFILE: "demo",
   APP_TODAY: DEMO_TODAY,
+  DEMO_THROUGH,
   DATA_DIR: DEMO_DIR,
   DATABASE_URL: `file:${DB.replace(/\\/g, "/")}`,
   BACKUP_AUTO: "0",
@@ -100,7 +104,7 @@ const SEEDS_KEPT = 4;
 /** Everything the seeded demo is made from: the seed's code (every local file it imports), the schema and migrations, the packages, and its day. */
 function seedKey(): string {
   const files = [...importGraph(ROOT, ["scripts/demo-seed.ts", "scripts/seed-categories.mjs"]), ...filesUnder(path.join(ROOT, "prisma")), path.join(ROOT, "package-lock.json")];
-  return hashFiles(ROOT, files, [DEMO_TODAY, process.versions.node.split(".")[0]!]).slice(0, 24);
+  return hashFiles(ROOT, files, [DEMO_TODAY, DEMO_THROUGH, process.versions.node.split(".")[0]!]).slice(0, 24);
 }
 
 /** A fresh demo database on the current schema, filled with the made-up household: copied from the kept seed of the same code, or seeded and kept. */

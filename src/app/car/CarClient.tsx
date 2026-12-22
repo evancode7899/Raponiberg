@@ -103,7 +103,7 @@ export function CarClient({ requiresApiSecret }: { requiresApiSecret: boolean })
     async (next: GarageSettings) => {
       setSaving(true);
       try {
-        await api.call("/api/car", { method: "PUT", json: data ? withRowKeys(next, data.report) : next });
+        await api.call("/api/car", { method: "PUT", json: data ? withRowKeys(next, data.report) : next, base: data?.settings });
         const d = await api.call<Data>("/api/car");
         setData(d);
         setError(null);
@@ -262,7 +262,8 @@ function GarageBar({ ctx, onAdd }: { ctx: CarCtx; onAdd: () => void }) {
   const today = garage.today;
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2.5 shadow-[var(--shadow)]">
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5" role="tablist" aria-label="Cars">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <div className="contents" role="tablist" aria-label="Cars">
         {s.cars.map((c) => {
           const on = c.id === car.id;
           const cr = garage.cars.find((x) => x.carId === c.id);
@@ -283,6 +284,7 @@ function GarageBar({ ctx, onAdd }: { ctx: CarCtx; onAdd: () => void }) {
             </button>
           );
         })}
+        </div>
         <button type="button" className={`${btn.ghost} text-xs`} disabled={saving} onClick={onAdd}>
           + Add car
         </button>

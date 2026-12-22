@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AnnualStatement } from "./AnnualStatement";
 import { yearEstimate } from "./estimate";
 import { OneOffsTab } from "./OneOffsTab";
+import { partOf } from "@/lib/revision";
 
 const TABS = ["statement", "one-offs"] as const;
 
@@ -46,10 +47,12 @@ export function AnnualClient({ requiresApiSecret }: { requiresApiSecret: boolean
   /** Saves only the fields given (the server keeps the rest), then recalculates. */
   const save = useCallback(
     async (patch: Partial<FinancialProfileSettings>) => {
-      await api.call<FinancialProfileSettings>("/api/profile/settings", { method: "PUT", json: patch });
+      if (!data) return;
+      const settings = await api.call<FinancialProfileSettings>("/api/profile/settings", { method: "PUT", json: patch, base: partOf(data.profile.settings, patch) });
+      setData((d) => (d ? { ...d, profile: { ...d.profile, settings } } : d));
       setVersion((v) => v + 1);
     },
-    [api],
+    [api, data],
   );
 
   return (

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { btn } from "./kit";
+import { askLeavingWith } from "./unsaved";
 
 type Ask = { title: string; body?: ReactNode; confirm?: string; danger?: boolean };
 type Toast = { id: number; text: string; tone: "good" | "bad" | "info"; undo?: () => void | Promise<void>; action?: { label: string; run: () => void } };
@@ -17,6 +18,7 @@ export const ask = (q: Ask | string): Promise<boolean> => {
   const a = typeof q === "string" ? { title: q } : q;
   return host ? host.confirm(a) : Promise.resolve(window.confirm(a.title));
 };
+askLeavingWith(ask);
 /** Asks before something that deletes or replaces: it starts on Cancel. */
 export const askDanger = (title: string, confirm = "Delete", body?: ReactNode): Promise<boolean> => ask({ title, body, confirm, danger: true });
 /** Says what just happened, with a way to take it back when there is one. */

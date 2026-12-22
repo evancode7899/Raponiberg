@@ -23,13 +23,14 @@
  * scripts/render-audit-real.ts (npm run audit:real), which sets RENDER_AUDIT_UNLOCK and
  * RENDER_AUDIT_REDACT.
  */
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Browser } from "playwright-core";
 import { auditRender, BYPASS_PENDING, CHART_TABLE_PENDING, chartTableOf, drawerStrays, figureFamily, heldDrawn, pageOf, UNDRAWN_PENDING, type DrawnView, type RenderProblem, type SweepVerdicts } from "../src/lib/book/proof/renderAudit.ts";
 import { dropEntry, loadEntries, Replayer, saveEntry, type Entry } from "./render-audit-cache.ts";
 import { auditUnit, openWorker, tabKey, unitName, type DriveConfig, type RawView, type Unit, type UnitRun, type Worker } from "./render-audit-drive.ts";
+import { routes } from "./app-routes.ts";
 import { byCost, clean, deal, firstDiff, mergeParts, withParts, type Cost } from "./render-audit-plan.ts";
 import { hashFiles } from "../src/lib/importGraph.ts";
 
@@ -127,24 +128,6 @@ function writeCosts(f: string, costs: readonly Cost[]) {
   writeFileSync(f, `[\n${lines.join(",\n")}\n]\n`);
 }
 
-/** Every page the app has: each folder under src/app with a page.tsx, bar the API and dynamic segments. */
-function routes(): string[] {
-  const out: string[] = [];
-  const walk = (dir: string, url: string) => {
-    for (const name of readdirSync(dir).sort()) {
-      const full = path.join(dir, name);
-      if (!statSync(full).isDirectory()) {
-        if (name === "page.tsx") out.push(url || "/");
-        continue;
-      }
-      if (name === "api" || name.startsWith("[") || name.startsWith("_") || name.startsWith("(")) continue;
-      walk(full, `${url}/${name}`);
-    }
-  };
-  walk(path.join(ROOT, "src", "app"), "");
-  return out;
-}
-
 async function launch(): Promise<Browser> {
   // Loaded only to render: --merge runs without the packages installed.
   const { chromium } = await import("playwright-core");
@@ -203,7 +186,7 @@ async function run(): Promise<Drawn> {
     notes.push({ kind: "RENDER_ERROR", view: "(the proof sweep)", detail: `${report.problemCount} sweep problem(s), ${report.independence?.unchecked ?? 0} figure(s) on their own route only: npm run proof:sweep lists them.` });
   }
 
-  const all = routes();
+  const all = routes(ROOT);
   const todo = ONLY ? all.filter((r) => ONLY.includes(r)) : all;
   if (!todo.length) {
     console.error(`No page to audit${ONLY ? ` among ${ONLY.join(", ")} (pages: ${all.join(" ")})` : ""}.`);
@@ -393,7 +376,7 @@ function finish(parts: Drawn[], elsewhere?: ReadonlySet<string>) {
   const kept = runs.filter((r) => !stale.has(tabKey(r)));
   if (stale.size) console.log(`\n${stale.size} tab(s) in scripts/render-audit-costs.json no page has now, dropped: rewrite it (RENDER_AUDIT_COSTS).`);
   // In page order, each page's own tab first: the report reads the same whatever finished first, sharded or not.
-  const pages = routes();
+  const pages = routes(ROOT);
   const views = kept
     .sort((a, b) => pages.indexOf(a.route) - pages.indexOf(b.route) || (a.tab ? 1 : 0) - (b.tab ? 1 : 0) || unitName(a).localeCompare(unitName(b)) || (a.part?.i ?? 0) - (b.part?.i ?? 0))
     .flatMap((r) => r.views.map(held));

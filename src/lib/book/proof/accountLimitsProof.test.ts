@@ -164,6 +164,18 @@ describe("account-limits proofs", () => {
     });
   }
 
+  it("lists no HSA meter or conversion the page puts in words instead", () => {
+    const r = structuredClone(reportFor(2026));
+    const pat = r.people.find((p) => p.id === "pat")!;
+    const drawn = (account: string) => pageFigures(r).filter((f) => f.d.account === account && f.d.personId === "pat").map((f) => f.d.figure);
+    Object.assign(pat.hsa, { coverage: "NONE", total: { ytd: 0, projected: 0 }, employee: { ytd: 0, projected: 0 }, employer: { ytd: 0, projected: 0 } });
+    Object.assign(pat.backdoor, { conversions: 0, taxableConversion: 0, pretaxIraCents: 0, pretaxAccounts: [] });
+    expect(drawn("hsa")).toEqual([]);
+    expect(drawn("backdoor")).toEqual([]);
+    Object.assign(pat.backdoor, { conversions: 700_000, basis: 700_000 });
+    expect(drawn("backdoor")).toEqual(["converted", "basis"]);
+  });
+
   it("lists the contributions that count: stubs per employer, IRA rows by statement, CHET's printed line", async () => {
     const r = reportFor(2025);
     const pat = r.people.find((p) => p.id === "pat")!;

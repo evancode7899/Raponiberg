@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { BASE_REVISION_HEADER, revisionOf } from "@/lib/revision";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const STORAGE_KEY = "pf-api-secret";
 
@@ -67,6 +68,35 @@ export function clearCachedResponses() {
   responses.clear();
 }
 
+/** What a page says when nothing answered at all (the browser's own words are "Failed to fetch"). */
+export const NO_ANSWER = "The app isn't answering. Check that it's still running, then reload the page.";
+
+/**
+ * Saves of one document that can follow each other faster than they're answered (a click
+ * after a click, saving as you type): one at a time, each made from what the one before it
+ * saved, so a page never reads its own earlier save as another tab's.
+ */
+export function useSaveQueue<T>(send: (next: T, base: T) => Promise<T>): (next: T, base: T) => Promise<T> {
+  const last = useRef<Promise<T> | null>(null);
+  return useCallback(
+    (next: T, base: T) => {
+      const run = last.current
+        ? last.current.then(
+            (saved) => send(next, saved),
+            () => send(next, base),
+          )
+        : send(next, base);
+      last.current = run;
+      const done = () => {
+        if (last.current === run) last.current = null;
+      };
+      run.then(done, done);
+      return run;
+    },
+    [send],
+  );
+}
+
 /** Headers for a plain fetch outside useApi: the API secret entered this session, if any. */
 export function apiSecretHeaders(): Record<string, string> {
   try {
@@ -103,17 +133,22 @@ export function useApi(requiresApiSecret: boolean) {
   const ready = !requiresApiSecret || secret.trim().length > 0;
 
   const call = useCallback(
-    async <T,>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> => {
+    /** `base`: the copy of a saved document this page loaded, which `json` replaces (lib/revision.ts); the save is refused if it has changed since. */
+    async <T,>(path: string, { base, json, ...init }: RequestInit & { json?: unknown; base?: unknown } = {}): Promise<T> => {
       const headers = new Headers(init.headers);
+      if (base !== undefined) headers.set(BASE_REVISION_HEADER, revisionOf(base));
       if (requiresApiSecret && secret.trim()) headers.set("x-api-secret", secret.trim());
       let body = init.body;
-      if (init.json !== undefined) {
+      if (json !== undefined) {
         headers.set("Content-Type", "application/json");
-        body = JSON.stringify(init.json);
+        body = JSON.stringify(json);
       }
       const isRead = (init.method ?? "GET").toUpperCase() === "GET";
       if (!isRead) responses.clear();
-      const res = await fetch(path, { ...init, headers, body });
+      const res = await fetch(path, { ...init, headers, body }).catch((e: unknown) => {
+        // Called off by the page itself: passed on as it is.
+        throw e instanceof TypeError ? new Error(NO_ANSWER) : e;
+      });
       const text = await res.text().catch(() => "");
       const stamp = res.headers.get("x-data-stamp");
       if (isRead && res.ok) {

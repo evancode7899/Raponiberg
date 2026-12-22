@@ -1,6 +1,7 @@
 "use client";
 
 import { Badge, btn, Callout, Card, ErrorNote, Loading, MoneyInput, StatCell, StatGrid, table } from "@/components/ui/kit";
+import { useUnsaved } from "@/components/ui/unsaved";
 import { budgetPaceKey, budgetPaceMonth, budgetRunning, budgetTotal, cashFlowDerived, categoryKey, windowKey } from "@/lib/book/derived/cashFlow";
 import { RechartsResponsive } from "@/components/charts/RechartsResponsive";
 import { chartChrome } from "@/components/shell/chartPalette";
@@ -37,12 +38,14 @@ export function BudgetTab({ ctx }: { ctx: Ctx }) {
       .catch((e: Error) => setError(e.message));
   }, [api]);
 
+  const dirty = saved != null && JSON.stringify(draft) !== JSON.stringify(saved.targets);
+  useUnsaved(dirty, "the budget", "tab");
+
   if (error && !saved) return <ErrorNote>{error}</ErrorNote>;
   if (!saved) return <Loading />;
 
   const last = slice.months.at(-1)!;
   const t = totals(slice.months);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(saved.targets);
   const rows = SPEND_CATEGORIES.map((c) => {
     const series = slice.months.map((m) => categoryCents(m, c));
     const target = draft[c] ?? null;
@@ -68,7 +71,7 @@ export function BudgetTab({ ctx }: { ctx: Ctx }) {
   const save = async () => {
     setSaving(true);
     try {
-      const b = await api.call<BudgetSettings>("/api/budget", { method: "PUT", json: { targets: draft } });
+      const b = await api.call<BudgetSettings>("/api/budget", { method: "PUT", json: { ...saved, targets: draft }, base: saved });
       setSaved(b);
       setDraft(b.targets);
       setError(null);

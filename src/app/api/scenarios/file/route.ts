@@ -4,6 +4,8 @@ import { readPageInputs } from "@/lib/pageInputs";
 import { buyDefaults } from "@/lib/scenarios/facts";
 import { readScenarios, writeScenarios } from "@/lib/scenarios/store";
 import type { BuyHome, ScenarioFile } from "@/lib/scenarios/types";
+import { putDocument } from "@/lib/savedDocument";
+import { SCENARIOS_QUEUE, scenarioChanges } from "@/lib/scenarios/audit";
 import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -24,12 +26,13 @@ export async function PUT(request: NextRequest) {
   if (!checkApiAuth(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const body = await request.json().catch(() => null);
-  if (!body || typeof body !== "object") return NextResponse.json({ error: "Expected the scenario file" }, { status: 400 });
-  try {
-    // Saved as the owner edits (like the calculators' inputs), so not in the audit trail.
-    return NextResponse.json(writeScenarios(body));
-  } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Could not save" }, { status: 400 });
-  }
+  return putDocument(request, {
+    key: SCENARIOS_QUEUE,
+    what: "Your scenarios",
+    needs: { scenarios: "list", compare: "list" },
+    load: () => readScenarios(),
+    save: (body) => writeScenarios(body),
+    // Saved as the owner edits, so an edit isn't in the audit trail; a scenario removed is, whole, so it can be brought back.
+    audit: (saved, before) => scenarioChanges(before, saved),
+  });
 }

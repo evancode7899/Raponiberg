@@ -88,7 +88,7 @@ export function CoveragePanel({ r, onGo }: { r: BookReport; onGo: (tab: "issues"
           <table className="border-separate border-spacing-0 text-[10px]">
             <thead>
               <tr>
-                <th className="sticky left-0 z-10 bg-surface" />
+                <td className="sticky left-0 z-10 bg-surface" />
                 {years.map((y) => (
                   <th key={y} colSpan={data.months.filter((m) => m.startsWith(y)).length} className="border-l border-line-strong px-1 pb-0.5 text-left font-semibold text-fg-2">
                     {y}
@@ -96,7 +96,7 @@ export function CoveragePanel({ r, onGo }: { r: BookReport; onGo: (tab: "issues"
                 ))}
               </tr>
               <tr>
-                <th className="sticky left-0 z-10 bg-surface" />
+                <td className="sticky left-0 z-10 bg-surface" />
                 {data.months.map((m, i) => (
                   <th key={m} className={`w-[17px] pb-1 text-center font-normal text-faint ${yearBorder(i)}`}>
                     {MONTHS[Number(m.slice(5, 7)) - 1]}

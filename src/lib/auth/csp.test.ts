@@ -26,12 +26,16 @@ describe("content security policy", () => {
   });
 
   it("denies framing to every page first, and the self-frame rule comes last so it wins only when it matches", () => {
-    const [all, self] = securityHeaders(false);
+    const [all, self] = securityHeaders(false).filter((r) => r.source === "/:path*");
     expect(all!.has).toBeUndefined();
     expect(all!.headers).toContainEqual({ key: "X-Frame-Options", value: "DENY" });
     expect(all!.headers.find((h) => h.key === "Content-Security-Policy")!.value).toContain("frame-ancestors 'none'");
     expect(self!.has).toEqual(SELF_FRAME_REQUEST);
     expect(self!.headers).toContainEqual({ key: "X-Frame-Options", value: "SAMEORIGIN" });
+  });
+
+  it("keeps the API's answers out of the browser's cache", () => {
+    expect(securityHeaders(false).find((r) => r.source === "/api/:path*")!.headers).toEqual([{ key: "Cache-Control", value: "no-store" }]);
   });
 
   it("opens only the dev server's own needs in dev", () => {

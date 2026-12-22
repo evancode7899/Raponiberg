@@ -1,6 +1,7 @@
 "use client";
 
 import { NotFigure } from "@/components/ui/kit";
+import { useUnsaved } from "@/components/ui/unsaved";
 import { Said } from "@/components/ui/proof/Said";
 import { NA } from "@/lib/formatMoney";
 import { btn, Card } from "@/components/ledger/LedgerBits";
@@ -43,6 +44,7 @@ export function TaxInputs({ r, onSave }: { r: TaxResponse; onSave: (p: TaxProfil
   }
   const y = draft.years[String(r.year)]!;
   const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(withYear(r.profile, r.year, r.inputs)), [draft, r]);
+  useUnsaved(dirty, "the tax inputs", "tab");
 
   const update = (f: (p: TaxProfile, y: YearInputs) => void) =>
     setDraft((d) => {
@@ -142,7 +144,7 @@ export function TaxInputs({ r, onSave }: { r: TaxResponse; onSave: (p: TaxProfil
           });
         return (
           <Card key={p.id} title={`${p.name}: ${r.year} extras`}>
-            {(r.blocked || r.isCurrentYear) && (
+            {(r.blocked || r.inProgress) && (
               <div className="mb-4 grid gap-3 sm:grid-cols-2">
                 {fc ? (
                   <div className="flex min-w-0 flex-col gap-1 text-xs">

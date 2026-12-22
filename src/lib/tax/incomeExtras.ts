@@ -123,11 +123,11 @@ export function incomeCells(r: TaxReport): IncomeCell[] {
       if (e.extraBonus) add(employerRow(p, e, "extra-bonus"), "projected", `${p.name}, ${e.employer}: expected bonus`, e.extraBonus);
       // Projected: on Income & W-2 while the employer still pays; Overview's boxes for every employer in the year in progress.
       for (const [row, label] of W2_ROWS)
-        for (const side of showsProjectedW2(e) || (r.isCurrentYear && OVERVIEW_W2_BOXES.includes(row)) ? (["ytd", "projected"] as const) : (["ytd"] as const))
+        for (const side of showsProjectedW2(e) || (r.inProgress && OVERVIEW_W2_BOXES.includes(row)) ? (["ytd", "projected"] as const) : (["ytd"] as const))
           // The year in progress projects gross pay by the forecast's own figure (planning › projected gross).
-          if (!(row === "gross" && side === "projected" && r.isCurrentYear && e.active)) add(employerRow(p, e, row), side, `${p.name}, ${e.employer}: ${label}, ${side === "ytd" ? "year to date" : "projected"}`, w2Value(e, row, side));
+          if (!(row === "gross" && side === "projected" && r.inProgress && e.active)) add(employerRow(p, e, row), side, `${p.name}, ${e.employer}: ${label}, ${side === "ytd" ? "year to date" : "projected"}`, w2Value(e, row, side));
       // New York's boxes, once any employer withholds for it (Overview › projected W-2s; projected in the year in progress).
-      for (const side of r.isCurrentYear ? (["ytd", "projected"] as const) : (["ytd"] as const)) {
+      for (const side of r.inProgress ? (["ytd", "projected"] as const) : (["ytd"] as const)) {
         const b = side === "ytd" ? e.w2Ytd : e.w2Projected;
         if (ny)
           for (const [row, label, v] of [["box16ny", "Box 16 · NY wages", b.nyStateWages], ["box17ny", "Box 17 · NY tax withheld", b.nyWithheld], ["box19nyc", "Box 19 · NYC tax withheld", b.nycWithheld]] as const)

@@ -1,7 +1,7 @@
-import { AUDIT_ACTOR_APP, logAuditEvent } from "@/lib/audit/logAuditEvent";
 import { checkApiAuth } from "@/lib/auth/checkApiSecret";
 import { prisma } from "@/lib/db";
 import { loadTaxProfile, saveTaxProfile } from "@/lib/tax/profile";
+import { putDocument } from "@/lib/savedDocument";
 import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -18,12 +18,12 @@ export async function PUT(request: NextRequest) {
   if (!checkApiAuth(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const body = await request.json().catch(() => null);
-  if (!body || typeof body !== "object") {
-    return NextResponse.json({ error: "Expected a tax profile object" }, { status: 400 });
-  }
-  const before = await loadTaxProfile(prisma);
-  const saved = await saveTaxProfile(prisma, body);
-  await logAuditEvent({ action: "tax_profile_updated", actor: AUDIT_ACTOR_APP, before, after: saved, payload: { years: Object.keys(saved.years) } });
-  return NextResponse.json(saved);
+  return putDocument(request, {
+    key: "tax-profile",
+    what: "Your tax profile",
+    needs: { persons: "list", dependents: "list", years: "map" },
+    load: () => loadTaxProfile(prisma),
+    save: (body) => saveTaxProfile(prisma, body),
+    audit: (saved) => ({ action: "tax_profile_updated", payload: { years: Object.keys(saved.years) } }),
+  });
 }

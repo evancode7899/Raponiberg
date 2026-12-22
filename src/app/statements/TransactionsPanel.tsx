@@ -1,6 +1,6 @@
 "use client";
 
-import { rowsTotal, TransactionTable, type TxnRow } from "@/components/ledger/TransactionTable";
+import { rowsTotal, TransactionTable, type TotalRow, type TxnRow } from "@/components/ledger/TransactionTable";
 import { ProofValue } from "@/components/ui/proof/ProofValue";
 import { ApiSecretField } from "@/components/ledger/LedgerBits";
 import { useApi } from "@/components/ledger/useApi";
@@ -27,7 +27,7 @@ type Filters = {
   sort: SortKey;
   dir: "asc" | "desc";
 };
-type Response = { transactions: TxnRow[]; total: { count: number; inCents: number; outCents: number; pending?: number; notInLedger?: number } };
+type Response = { transactions: TxnRow[]; rest: TotalRow[]; total: { count: number; inCents: number; outCents: number; pending?: number; notInLedger?: number } };
 
 const LANE_FILTERS: { value: string; label: string }[] = [
   { value: "", label: "Everything" },
@@ -144,6 +144,7 @@ export function TransactionsPanel({ requiresApiSecret }: { requiresApiSecret: bo
     if (!api.ready || !query) return;
     const sp = new URLSearchParams(query);
     sp.set("limit", String(limit));
+    sp.set("rest", "1");
     api
       .call<Response>(`/api/transactions?${sp}`)
       .then((r) => {
@@ -168,6 +169,13 @@ export function TransactionsPanel({ requiresApiSecret }: { requiresApiSecret: bo
       return { ...c, sort: k, dir: desc ? "desc" : "asc" };
     });
   };
+  // Over every match, the rows not listed yet included: each row's own figure, added up.
+  const totals = useMemo(() => {
+    if (!data) return null;
+    const all = [...data.transactions, ...data.rest];
+    const of = (side: "in" | "out" | "net") => rowsTotal(all, side, all.length === data.total.count);
+    return { in: of("in"), out: of("out"), net: of("net") };
+  }, [data]);
   const newestFirst = !f || (f.sort === "date" && f.dir === "desc");
 
   return (
@@ -293,17 +301,12 @@ export function TransactionsPanel({ requiresApiSecret }: { requiresApiSecret: bo
           }
           subtitle={
             <span className="num">
-              {(() => {
-                // Totals over the rows listed, each row's own figure: shown once the list holds every match.
-                const complete = data.transactions.length === data.total.count;
-                const [inT, outT, netT] = (["in", "out", "net"] as const).map((side) => rowsTotal(data.transactions, side, complete));
-                return (
-                  <>
-                    In <span className="text-pos"><ProofValue proof={inT!.proof}>{usd0(complete ? inT!.cents : data.total.inCents)}</ProofValue></span> · out <ProofValue proof={outT!.proof}>{usd0(complete ? -outT!.cents : -data.total.outCents)}</ProofValue> · net{" "}
-                    <ProofValue proof={netT!.proof}>{usd0(complete ? netT!.cents : data.total.inCents + data.total.outCents)}</ProofValue>
-                  </>
-                );
-              })()}
+              {totals && (
+                <>
+                  In <span className="text-pos"><ProofValue proof={totals.in.proof}>{usd0(totals.in.cents)}</ProofValue></span> · out <ProofValue proof={totals.out.proof}>{usd0(-totals.out.cents)}</ProofValue> · net{" "}
+                  <ProofValue proof={totals.net.proof}>{usd0(totals.net.cents)}</ProofValue>
+                </>
+              )}
               {!!data.total.pending && <span className="text-muted" title="A landlord's charge dated after the last bill on file is in no figure until a bill covers its day."> · {data.total.pending} not in the ledger yet</span>}
             </span>
           }

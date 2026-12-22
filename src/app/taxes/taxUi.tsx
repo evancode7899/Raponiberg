@@ -60,7 +60,7 @@ export function NumberTable({ columns, rows, className = "", compact = false }: 
       <table className={`w-full border-collapse text-sm ${compact ? "" : "min-w-[28rem]"}`}>
         <thead>
           <tr className="border-b border-line text-left text-[11px] uppercase tracking-wide text-muted">
-            <th className="py-1.5 pr-3 font-medium" />
+            <td className="py-1.5 pr-3 font-medium" />
             {columns.map((c, i) => (
               <th key={i} className="py-1.5 pl-3 text-right font-medium">
                 {c}

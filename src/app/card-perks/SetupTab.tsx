@@ -1,6 +1,7 @@
 "use client";
 
 import { btn, Card, Field, inputCls, NotFigure, selectCls, table } from "@/components/ui/kit";
+import { useUnsaved } from "@/components/ui/unsaved";
 import { CARD_PRODUCTS, CATALOG_AS_OF, guessProduct, PROGRAMS, type ProgramId } from "@/lib/cardPerks/catalog";
 import type { CardPerksPage } from "@/lib/cardPerks/page";
 import type { CardPerksSettings } from "@/lib/cardPerks/settings";
@@ -19,6 +20,7 @@ export function SetupTab({ r, settings, save }: { r: CardPerksPage; settings: Ca
     setF(settings);
   }
   const dirty = JSON.stringify(f) !== JSON.stringify(settings);
+  useUnsaved(dirty, "the card settings", "tab");
   const setCard = (id: string, change: Partial<{ productId: string | null; hidden: boolean }>) =>
     setF((x) => {
       const cur = x.cards[id] ?? { productId: null, hidden: false };

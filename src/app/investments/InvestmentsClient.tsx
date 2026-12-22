@@ -81,7 +81,7 @@ export function InvestmentsClient({ requiresApiSecret }: { requiresApiSecret: bo
   const save = async (settings: InvestmentSettings) => {
     setSaving(true);
     try {
-      await api.call("/api/investments", { method: "PUT", json: settings });
+      await api.call("/api/investments", { method: "PUT", json: settings, base: data?.settings });
       load();
     } catch (e) {
       setError((e as Error).message);
@@ -486,7 +486,7 @@ function Classify({ data, save, saving }: { data: Data; save: (s: InvestmentSett
                     <ProofValue proof={derivedTarget("investments", d, "unclassified", u.key)}>{usd0(u.cents)}</ProofValue>
                   </td>
                   <td className={table.td}>
-                    <select className={selectCls} value={v.cls} onChange={(e) => setPicks({ ...picks, [u.key]: { ...v, cls: e.target.value as AssetClass | "" } })}>
+                    <select className={selectCls} aria-label={`Asset class of ${u.name}`} value={v.cls} onChange={(e) => setPicks({ ...picks, [u.key]: { ...v, cls: e.target.value as AssetClass | "" } })}>
                       <option value="">Not set</option>
                       {ASSET_CLASSES.map((c) => (
                         <option key={c.id} value={c.id}>
@@ -496,7 +496,7 @@ function Classify({ data, save, saving }: { data: Data; save: (s: InvestmentSett
                     </select>
                   </td>
                   <td className={table.td}>
-                    <PercentInput className="w-24" value={v.er ?? 0} onChange={(x) => setPicks({ ...picks, [u.key]: { ...v, er: x || null } })} />
+                    <PercentInput className="w-24" ariaLabel={`Expense ratio of ${u.name}`} value={v.er ?? 0} onChange={(x) => setPicks({ ...picks, [u.key]: { ...v, er: x || null } })} />
                   </td>
                 </tr>
               );
@@ -752,7 +752,7 @@ function Growth({ r, funds }: { r: InvestmentsReport; funds: FundsPage | null })
       )}
       {blocked > 0 && (
         <Callout tone="warn" title={`${blocked} quarter${blocked === 1 ? "" : "s"} depend on missing or failing data`}>
-          Their money-in and growth split can&apos;t be proven yet; see Integrity for what to fetch.
+          Their money-in and growth split can&apos;t be proven yet; see Statements › Issues for what to fetch.
         </Callout>
       )}
       <Card title="Money in vs value" subtitle="Quarter-ends through the proven-through date. The gap between the lines is what the market added (or took away), after fees.">

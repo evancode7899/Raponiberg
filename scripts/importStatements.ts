@@ -14,11 +14,11 @@
  *   --reparse-outdated  no longer needed (accepted for old instructions): files whose
  *                       stored document came from an older version of the same parser
  *                       are always read again, as the app does on its folder scan and
- *                       at startup (importFiles.ts dropOutdatedReading).
+ *                       at startup (importFiles.ts outdatedReading).
  */
 import { prisma } from "../src/lib/db.ts";
 import { commitDocument } from "../src/lib/ingest/commitDocument.ts";
-import { commitOrder, dropOutdatedReading, statementsFolder } from "../src/lib/ingest/importFiles.ts";
+import { commitOrder, outdatedReading, statementsFolder } from "../src/lib/ingest/importFiles.ts";
 import { householdPatterns } from "../src/lib/household/householdFile.ts";
 import { parseStatementText } from "../src/lib/ingest/parsers/index.ts";
 import type { ParsedDocument } from "../src/lib/ingest/types.ts";
@@ -53,11 +53,9 @@ parsed.sort((a, b) => commitOrder(a.doc, b.doc));
 const tally = { imported: 0, duplicate: 0, refused: 0, discrepant: 0, accountsCreated: 0, continuations: 0, reparsed: 0 };
 for (const p of parsed) {
   const rel = path.relative(folder, p.file);
-  if (await dropOutdatedReading(prisma, p.bytes, p.doc)) {
-    tally.reparsed++;
-    console.log(`REPARSE  ${rel} (parser v${p.doc.parserVersion})`);
-  }
+  const replaces = await outdatedReading(prisma, p.bytes, p.doc);
   const r = await commitDocument(prisma, {
+    replaces,
     doc: p.doc,
     fileBytes: p.bytes,
     fileExtension: "pdf",
@@ -67,7 +65,7 @@ for (const p of parsed) {
     skipRefresh: true,
   });
   if (!r.ok) {
-    if (r.reason === "OVERLAP") {
+    if (r.reason === "OVERLAP" || r.reason === "REREAD_WORSE") {
       tally.refused++;
       console.log(`REFUSED  ${rel}: ${r.message}`);
     } else {
@@ -76,6 +74,10 @@ for (const p of parsed) {
     continue;
   }
   tally.imported++;
+  if (replaces) {
+    tally.reparsed++;
+    console.log(`REPARSE  ${rel} (parser v${p.doc.parserVersion})`);
+  }
   for (const s of r.sections) {
     if (s.status === "DISCREPANT") {
       tally.discrepant++;

@@ -1,5 +1,5 @@
 import { addDays, endOfMonth, ymd } from "../../dates/isoDate.ts";
-import { amountsFromLines, type PayrollAmounts, type PayStubFacts, type StubLine } from "../../ingest/payroll/index.ts";
+import { amountsFromLines, type PayrollAmounts, type PayStubFacts, type StubLine, ZERO_AMOUNTS } from "../../ingest/payroll/index.ts";
 import type { W2 } from "../computeReturn.ts";
 import type { FederalParams } from "../params.ts";
 
@@ -94,6 +94,27 @@ export function remainingPayDates(lastPayDate: string, frequency: PayFrequency):
   return out;
 }
 
+/**
+ * Every pay date of `year`, for a job last paid before it began: the same rhythm carried on
+ * from that paycheck (every two weeks from it, the 15th and month end, or its day of the month).
+ */
+export function payDatesOfYear(year: number, lastPayDate: string, frequency: PayFrequency): string[] {
+  if (frequency === "SEMIMONTHLY" || frequency === "MONTHLY") {
+    // The day before the year stands in for the last paycheck; a monthly one keeps its own day.
+    const out: string[] = [];
+    for (let m = 1; m <= 12; m++) {
+      const end = endOfMonth(ymd(year, m, 1));
+      if (frequency === "SEMIMONTHLY") out.push(ymd(year, m, 15), end);
+      else out.push(ymd(year, m, Math.min(Number(lastPayDate.slice(8, 10)), Number(end.slice(8, 10)))));
+    }
+    return out;
+  }
+  const step = frequency === "WEEKLY" ? 7 : 14;
+  const out: string[] = [];
+  for (let d = addDays(lastPayDate, step); d <= ymd(year, 12, 31); d = addDays(d, step)) if (d >= ymd(year, 1, 1)) out.push(d);
+  return out;
+}
+
 export type PayrollProjection = {
   employer: string;
   employee: string;
@@ -129,15 +150,18 @@ export type PaycheckBasis = "LATEST" | "TYPICAL";
  * any expected bonus at supplemental withholding rates. Deferrals stop at the annual
  * limit; Social Security stops at the wage base; Medicare is recomputed so the 0.9%
  * surtax kicks in at $200k of wages exactly as the employer withholds it.
+ *
+ * `openYear`: the stubs are the year before's, and that year has no paycheck on file yet.
+ * It starts from zero and every one of its pay dates is still to come.
  */
 export function projectPayroll(
   stubs: PayStubTax[],
   fp: FederalParams,
-  opts: { extraBonus?: number; ctSupplementalRate?: number; basis?: PaycheckBasis; payThrough?: string | null } = {},
+  opts: { extraBonus?: number; ctSupplementalRate?: number; basis?: PaycheckBasis; payThrough?: string | null; openYear?: number } = {},
 ): PayrollProjection {
   const sorted = [...stubs].sort((a, b) => a.payDate.localeCompare(b.payDate));
   const latest = sorted.at(-1)!;
-  const ytd = amountsFromLines(latest.lines, "ytd");
+  const ytd = opts.openYear ? { ...ZERO_AMOUNTS } : amountsFromLines(latest.lines, "ytd");
   const regulars = sorted
     .map((s) => ({ stub: s, amounts: amountsFromLines(s.lines, "current") }))
     .filter((x) => x.amounts.regular > 0 && x.amounts.bonus === 0);
@@ -145,10 +169,14 @@ export function projectPayroll(
   const recent = regulars.slice(-6).sort((a, b) => a.amounts.gross - b.amounts.gross || a.stub.payDate.localeCompare(b.stub.payDate));
   const typicalRegular = recent[Math.floor(recent.length / 2)] ?? null;
   const basis = opts.basis ?? "LATEST";
-  const regular = (basis === "TYPICAL" ? typicalRegular : latestRegular)?.amounts ?? null;
+  const chosen = (basis === "TYPICAL" ? typicalRegular : latestRegular)?.amounts ?? null;
+  // Late in a year deferrals and Social Security have often stopped at their limits; a new
+  // year starts them again, so it repeats the latest check of the same pay that still had them.
+  const taken = (a: PayrollAmounts) => a.retirementPretax + a.retirementRoth + a.ssWithheld;
+  const regular = opts.openYear && chosen ? regulars.filter((x) => x.amounts.gross === chosen.gross).reduce((best, x) => (taken(x.amounts) >= taken(best) ? x.amounts : best), chosen) : chosen;
   const frequency = inferFrequency(latestRegular?.stub.periodStart ?? latest.periodStart, latestRegular?.stub.periodEnd ?? latest.periodEnd);
   const payThrough = opts.payThrough ?? null;
-  const dates = remainingPayDates(latest.payDate, frequency).filter((d) => !payThrough || d <= payThrough);
+  const dates = (opts.openYear ? payDatesOfYear(opts.openYear, latest.payDate, frequency) : remainingPayDates(latest.payDate, frequency)).filter((d) => !payThrough || d <= payThrough);
   const n = regular ? dates.length : 0;
   const bonus = opts.extraBonus ?? 0;
 
@@ -192,7 +220,7 @@ export function projectPayroll(
     projected: p,
     w2Ytd: w2FromAmounts(latest.employer, ytd, fp),
     w2Projected: w2FromAmounts(latest.employer, p, fp),
-    lines: latest.lines,
+    lines: opts.openYear ? [] : latest.lines,
     federalFilingStatus: latest.federalFilingStatus,
   };
 }

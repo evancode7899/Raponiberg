@@ -74,7 +74,7 @@ export const DifferenceTable = memo(function DifferenceTable({ cols, goals, star
   const horizon = today.m.horizon.year;
 
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Each scenario beside today's plan">
       <table className="w-full border-collapse text-[12px]">
         <thead>
           <tr>
@@ -252,7 +252,7 @@ export const MonthTable = memo(function MonthTable({ col, today }: { col: Col; t
           />
         </span>
       </div>
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Each scenario's monthly money">
         <table className="w-full border-collapse text-[12px]">
           <thead>
             <tr>

@@ -4,6 +4,7 @@ import { BlockedNote } from "@/components/ledger/Blocked";
 import { ApiSecretField } from "@/components/ledger/LedgerBits";
 import { cachedResponse, useApi } from "@/components/ledger/useApi";
 import { btn, ErrorNote, Loading, PageBody, Tabs, usePersistentState, useTabParam } from "@/components/ui/kit";
+import { useUnsaved } from "@/components/ui/unsaved";
 import { analyzeFire, firePlans } from "@/lib/fire/fire";
 import { buildForecast } from "@/lib/forecast/forecast";
 import type { ForecastData } from "@/lib/forecast/load";
@@ -52,7 +53,7 @@ export function FireClient({ requiresApiSecret }: { requiresApiSecret: boolean }
 
   const save = useCallback(async () => {
     if (!a || !data) return;
-    const saved = await api.call<FinancialProfileSettings>("/api/profile/settings", { method: "PUT", json: { outlook: a } });
+    const saved = await api.call<FinancialProfileSettings>("/api/profile/settings", { method: "PUT", json: { outlook: a }, base: { outlook: data.profile.settings.outlook } });
     setData({ ...data, profile: { ...data.profile, settings: saved } });
     setA(saved.outlook);
   }, [a, api, data]);
@@ -114,6 +115,7 @@ function Fire({
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const saved = r.settings.outlook;
   const dirty = JSON.stringify(a) !== JSON.stringify(saved);
+  useUnsaved(dirty, "the FIRE plan");
   const set = <K extends keyof OutlookAssumptions>(k: K, v: OutlookAssumptions[K]) => {
     setA({ ...a, [k]: v });
     setMsg(null);

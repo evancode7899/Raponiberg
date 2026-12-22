@@ -218,13 +218,13 @@ function YearBlock({ y, months, quarters, cell }: { y: TimelinePeriod; months: T
             {m}
           </th>
         ))}
-        <th className="w-3" />
+        <td className="w-3" />
         {[1, 2, 3, 4].map((q) => (
           <th key={q} className="pb-0.5 pt-3 text-center font-medium text-muted">
             Q{q}
           </th>
         ))}
-        <th className="w-3" />
+        <td className="w-3" />
         <th className="pb-0.5 pt-3 text-center font-medium text-muted">Year</th>
       </tr>
       {LANES.map((l) => (

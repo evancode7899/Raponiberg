@@ -276,7 +276,7 @@ function Footnotes({ r, est }: { r: AnnualProfileReport; est: YearEstimate | nul
       {est && (
         <li>
           {est.year} est.: actual through {est.ytd.asOf}, then the{" "}
-          <Link href="/forecast" className="text-accent hover:underline">
+          <Link href="/forecast" className="text-accent underline">
             forecast
           </Link>{" "}
           for {est.restFrom}–Dec (base pay, expected bonuses, living cost, returns). Detail lines it doesn&apos;t model are left blank.

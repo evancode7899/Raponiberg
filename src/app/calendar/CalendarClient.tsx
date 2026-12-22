@@ -193,7 +193,15 @@ function Item({ i, showYear, toggle }: { i: Shown; showYear: boolean; toggle: (i
           <Badge tone={i.kind === "save" ? "pos" : i.kind === "tax" ? "warn" : "info"}>{KIND[i.kind]}</Badge>
           {showYear && <Badge>{i.year}</Badge>}
         </div>
-        <p className="mt-0.5 text-xs leading-relaxed text-muted">{i.detail}</p>
+        <p className="mt-0.5 text-xs leading-relaxed text-muted">
+          {i.detail}
+          {i.pace && (
+            <>
+              {" "}
+              That&apos;s <ProofValue proof={{ descriptor: i.pace.proof, shownCents: i.pace.cents }}>{usd0(i.pace.cents)}</ProofValue> more per paycheck over the {i.pace.paychecks} left.
+            </>
+          )}
+        </p>
       </div>
       <div className="ml-8 flex shrink-0 flex-col items-end gap-0.5 sm:ml-0">
         {amount != null && (

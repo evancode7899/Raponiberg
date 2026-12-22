@@ -11,13 +11,16 @@
  * the app's fonts swapped for Geist (SIL Open Font License), read from the copy Next.js ships,
  * so no system font reaches a picture. --update writes the pictures afresh from this server,
  * to be committed after looking at them; every run also leaves what it drew in ui-checks-out/.
- * A missing picture is written, not failed. Exits 1 on any failure. Demo only: it refuses any
+ * A missing picture is written, not failed. Every page and tab is also read for accessibility
+ * faults (scripts/ui-axe.ts). Exits 1 on any failure. Demo only: it refuses any
  * other server.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Browser, BrowserContext, Page } from "playwright-core";
+import { axeFaults } from "./ui-axe.ts";
 import { openWorker, quietFor, quietProbe } from "./render-audit-drive.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -25,7 +28,7 @@ const BASELINES = path.join(ROOT, "scripts", "ui-baselines");
 /** What this run drew, by the baselines' names (CI uploads it). */
 const OUT = path.join(ROOT, "ui-checks-out");
 /** The one font every picture is drawn in: Geist, as Next.js ships it (installed with the lockfile's next). */
-const FONT_DIR = path.join(ROOT, "node_modules", "next", "dist", "next-devtools", "server", "font");
+const FONT_DIR = path.join(path.dirname(createRequire(import.meta.url).resolve("next/package.json")), "dist", "next-devtools", "server", "font");
 const FONTS: Record<string, string> = { "sans.woff2": "geist-latin.woff2", "mono.woff2": "geist-mono-latin.woff2" };
 /** How much may differ before a view fails: a pixel differs when a channel moves by more than DELTA; the share of such pixels may be up to SHARE. */
 export const DELTA = 48;
@@ -309,6 +312,18 @@ export async function uiChecks(base: string, opts: { update?: boolean } = {}): P
       }
       await ctx.close();
     }
+    const t0 = Date.now();
+    const { views, faults } = await axeFaults(
+      ROOT,
+      async () => {
+        const ctx = await context(browser, base);
+        await ctx.addInitScript(() => localStorage.setItem("pf-tour-done", "1"));
+        return ctx;
+      },
+      idle,
+    );
+    failures.push(...faults.map((f) => `Accessibility: ${f}`));
+    console.log(`${faults.length ? "FAIL " : "ok   "} Accessibility: ${views} pages and tabs read, ${faults.length} fault(s) (${Date.now() - t0} ms)`);
     mkdirSync(BASELINES, { recursive: true });
     mkdirSync(OUT, { recursive: true });
     for (const v of VIEWS) {

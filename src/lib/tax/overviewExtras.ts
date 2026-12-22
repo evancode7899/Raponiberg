@@ -95,7 +95,7 @@ export function overviewCells(r: TaxReport): OverviewCell[] {
     for (const k of PAID_ROWS) add(`paid:${k}`, p.id, `${p.name}: paid so far, ${k}`, { cents: p.paidToDate[k] });
     add("paid:total", p.id, `${p.name}: paid so far, every tax`, { cents: paidTotal(p.paidToDate) });
     // Overview › forecast to December 31 (the year in progress): each employer still paying, at the paycheck the year runs on.
-    if (r.isCurrentYear) for (const e of p.payroll) if (e.active && e.remainingPayDates.length > 0 && e.regularPaycheck) add(`paycheck:${e.employer}`, p.id, `${p.name}, ${e.employer}: the paycheck the year runs on, gross`, { cents: e.regularPaycheck.gross });
+    if (r.inProgress) for (const e of p.payroll) if (e.active && e.remainingPayDates.length > 0 && e.regularPaycheck) add(`paycheck:${e.employer}`, p.id, `${p.name}, ${e.employer}: the paycheck the year runs on, gross`, { cents: e.regularPaycheck.gross });
   }
   // Last year's return, as read from the filed return or the app's estimate of it (Inputs; the safe harbor reads it).
   for (const [k, cents] of [["federalTotalTax", r.priorYear.federalTax], ["federalAgi", r.priorYear.federalAgi], ["ctTotalTax", r.priorYear.ctTax]] as const)
@@ -104,7 +104,7 @@ export function overviewCells(r: TaxReport): OverviewCell[] {
   for (const p of r.people) {
     const job = p.payroll.find((e) => e.active);
     // Inputs (the year in progress) says which the forecast pays the rest of the year at.
-    const fc = r.isCurrentYear ? p.fromForecast : null;
+    const fc = r.inProgress ? p.fromForecast : null;
     if (fc?.paycheck === "LATEST" && job?.latestRegular) add("paycheck:latest", p.id, `${p.name}: the latest regular paycheck, gross`, { cents: job.latestRegular.amounts.gross });
     if (fc?.paycheck === "TYPICAL" && job?.typicalRegular) add("paycheck:typical", p.id, `${p.name}: the typical recent paycheck, gross`, { cents: job.typicalRegular.amounts.gross });
     p.fromForecast?.items.forEach((b, i) => add(`forecast-item:${i}`, p.id, `${p.name}: ${b.label}, from the forecast`, { cents: b.gross }));

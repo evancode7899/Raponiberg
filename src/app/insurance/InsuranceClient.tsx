@@ -2,7 +2,7 @@
 
 import { insuranceDerived } from "@/lib/book/derived/insurance";
 import { ApiSecretField } from "@/components/ledger/LedgerBits";
-import { cachedResponse, useApi } from "@/components/ledger/useApi";
+import { cachedResponse, useApi, useSaveQueue } from "@/components/ledger/useApi";
 import { Callout, ErrorNote, Loading, PageBody, Tabs, useTabParam } from "@/components/ui/kit";
 import type { InsurancePage } from "@/lib/insurance/page";
 import type { InsuranceNotes } from "@/lib/insurance/notes";
@@ -35,22 +35,28 @@ export function InsuranceClient({ requiresApiSecret }: { requiresApiSecret: bool
       .catch((e: Error) => setError(e.message));
   }, [api]);
 
+  const put = useSaveQueue(useCallback((next: InsuranceNotes, base: InsuranceNotes) => api.call<InsuranceNotes>(URL, { method: "PUT", json: next, base }), [api]));
   const saveNotes = useCallback(
     async (next: InsuranceNotes) => {
-      const saved = await api.call<InsuranceNotes>(URL, { method: "PUT", json: next });
+      if (!data) return;
+      const saved = await put(next, data.notes);
       setData((d) => (d ? { ...d, notes: saved } : d));
     },
-    [api],
+    [data, put],
   );
 
   // The coverage gap's years: saved with the notes, then the page read again (the gap is built on the server).
   const saveYears = useCallback(
     async (needYears: number) => {
       if (!data) return;
-      await api.call<InsuranceNotes>(URL, { method: "PUT", json: { ...data.notes, needYears } });
-      setData(await api.call<InsurancePage>(URL));
+      try {
+        await put({ ...data.notes, needYears }, data.notes);
+        setData(await api.call<InsurancePage>(URL));
+      } catch (e) {
+        setError((e as Error).message);
+      }
     },
-    [api, data],
+    [api, data, put],
   );
 
   // One list of the page's figures: every tab draws from it, and the proof sweep holds the same list.

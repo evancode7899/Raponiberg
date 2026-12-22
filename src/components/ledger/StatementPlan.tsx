@@ -4,6 +4,7 @@ import { Badge, Card, Segmented } from "@/components/ui/kit";
 import { Said } from "@/components/ui/proof/Said";
 import type { PlanAccount, PlanEmployer, PlanLane, PlanStatement, PlanStub, StatementPlan as Plan } from "@/lib/book/reports/statementPlan";
 import { formatDisplayDateFromYmd } from "@/lib/displayTime";
+import { defaultTarget, downloadable, mayNotIssue, neededBy } from "@/lib/statementPlanView";
 import { useMemo, useState } from "react";
 
 const LANES: { id: PlanLane; label: string }[] = [
@@ -22,12 +23,7 @@ const span = (from: string, to: string) =>
 
 const maxIso = (a: string, b: string) => (a > b ? a : b);
 const isMonthEnd =(iso: string) => new Date(`${iso}T12:00:00Z`).getUTCMonth() !== new Date(Date.parse(`${iso}T12:00:00Z`) + 864e5).getUTCMonth();
-const neededBy =(s: PlanStatement, end: string) => LANES.some((l) => (s.neededFrom[l.id] ?? "9999") <= end);
 const lanesFor = (s: PlanStatement, lane: PlanLane, end: string) => (s.neededFrom[lane] ?? "9999") <= end;
-/** A card cycle the issuer sends no statement for when it had no activity: there may be nothing to download. */
-const mayNotIssue = (s: PlanStatement) => s.kind === "next" && s.ifIdle != null && !s.ifIdle.onFile;
-/** Out now and sure to exist. */
-const downloadable = (s: PlanStatement) => s.status === "ready" && !mayNotIssue(s);
 /** Out now if the card had activity: worth a look on the issuer's site. */
 const toCheck = (s: PlanStatement) => s.status === "ready" && mayNotIssue(s);
 
@@ -71,9 +67,8 @@ function StatusBadge({ s, today }: { s: PlanStatement; today: string }) {
  * statement after it each figure waits on, ready now or not issued yet.
  */
 export function StatementPlan({ plan }: { plan: Plan }) {
-  const quarterly = plan.targets.filter((t) => t.quarter || t.year).at(-1);
   const [pick, setPick] = useState<string | null>(null);
-  const target = plan.targets.find((t) => t.end === pick) ?? quarterly ?? plan.targets.at(-1);
+  const target = plan.targets.find((t) => t.end === pick) ?? defaultTarget(plan);
 
   const view = useMemo(() => {
     if (!target) return null;
@@ -85,7 +80,7 @@ export function StatementPlan({ plan }: { plan: Plan }) {
       }))
       .filter((i) => i.accounts.length);
     const all = institutions.flatMap((i) => i.accounts.flatMap((x) => x.need));
-    const employers = plan.stubs.map((e) => ({ e, need: e.stubs.filter((s) => LANES.some((l) => (s.neededFrom[l.id] ?? "9999") <= end)) })).filter((x) => x.need.length);
+    const employers = plan.stubs.map((e) => ({ e, need: e.stubs.filter((s) => neededBy(s, end)) })).filter((x) => x.need.length);
     const lanes = LANES.map((l) => {
       const need = all.filter((s) => lanesFor(s, l.id, end));
       const stubs = employers.flatMap((x) => x.need.filter((s) => (s.neededFrom[l.id] ?? "9999") <= end));
@@ -362,7 +357,7 @@ function AccountRow({ a, need, today }: { a: PlanAccount; need: PlanStatement[];
               <div className="text-faint">Needed for {neededText(s)}</div>
               {s.ifIdle && (
                 <div className="text-fg-2">
-                  If the card had no activity, no statement comes and there&apos;s nothing to download:{s.ifIdle.banks.join(" and ")} statements through{" "}
+                  If the card had no activity, no statement comes and there&apos;s nothing to download: {s.ifIdle.banks.join(" and ")} statements through{" "}
                   {date(s.ifIdle.through)} prove the cycle instead
                   {s.ifIdle.onFile ? " (on file)" : s.ifIdle.readyBy ? (s.ifIdle.readyBy <= today ? " (ready to download now)" : ` (expected ~${date(s.ifIdle.readyBy)})`) : ""}.
                 </div>
